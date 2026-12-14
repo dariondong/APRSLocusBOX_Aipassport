@@ -78,6 +78,7 @@ static volatile bool s_want_enabled = true;
 static volatile bool s_synced;
 static bool s_init_spawned;
 static bool s_worker_started;
+static bool s_events_inited;
 static bool s_nimble_inited;
 static bool s_gatt_done;
 static bool s_host_started;
@@ -420,8 +421,6 @@ static void ble_init_task(void *argument) {
             return;
         }
         s_worker_started = true;
-        ble_npl_event_init(&s_tx_event, tx_event_cb, NULL);
-        ble_npl_event_init(&s_ctrl_event, ctrl_event_cb, NULL);
     }
 
     if (!s_nimble_inited) {
@@ -435,6 +434,15 @@ static void ble_init_task(void *argument) {
             return;
         }
         s_nimble_inited = true;
+    }
+
+    // 必须在 nimble_port_init() 之后：IDF 的 ble_npl_event_init 走 npl_funcs 函数表
+    // （由 nimble_port_init 建立），在它之前调用会解引用空指针并在 stage 8 复位；
+    // 事件对象还要从 NPL 的 event 内存池分配。
+    if (!s_events_inited) {
+        ble_npl_event_init(&s_tx_event, tx_event_cb, NULL);
+        ble_npl_event_init(&s_ctrl_event, ctrl_event_cb, NULL);
+        s_events_inited = true;
     }
 
     if (!s_gatt_done) {

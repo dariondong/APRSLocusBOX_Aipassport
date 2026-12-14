@@ -184,9 +184,12 @@ esptool.py --chip esp32c3 -p /dev/ttyACM0 write_flash 0x0 APRSlocusBOX-full.bin
 - 手机端盒子页的 `link/host/port/bsec/gps/pass` 等 APRS-IS 相关键本应用不提供，页面显示 `—`。
 - 提示音依赖 ES8311 初始化成功；失败时静默降级。
 - 所有设备行为（串口枚举、DTR/RTS 打开、屏幕观感、按键手感、提示音）尚未在真机验证。
-- **BLE 链路**（固件 NUS 外设 + 手机端 BLE 盒子传输）只做了编译与静态检查，尚未在真机上联调：
-  首次连接时序、MTU 协商、通知订阅与重连需要在真机确认；当前真机反馈为「未开启蓝牙」，
-  设置页已加蓝牙开关与失败阶段显示，待真机回报具体阶段。
+- **BLE 链路**（固件 NUS 外设 + 手机端 BLE 盒子传输）尚未完成真机联调：
+  首次连接时序、MTU 协商、通知订阅与重连需要在真机确认。
+- 真机曾反馈「蓝牙未开启 / 已跳过 8」：根因是 `ble_npl_event_init()` 在
+  `nimble_port_init()` 之前调用（NPL 函数表与 event 内存池尚未初始化），在 stage 8 复位；
+  0.1.6 已把 event 初始化移到 `nimble_port_init()` 之后。设置页「蓝牙」会显示
+  启动中/等待连接/已连接/失败 N/已跳过 N，便于继续验证。
 - 手机端 BLE 盒子传输目前只做了 Android 编译；未新增 iOS 原生实现（iOS 端仍只能 USB / SPP 设备）。
 
 ## 许可
