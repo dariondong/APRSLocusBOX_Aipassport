@@ -23,6 +23,7 @@ typedef enum {
     BOX_STR_BRAND_BOX,
     BOX_STR_BRAND_SUB,
     BOX_STR_BOOT_TAG,
+    BOX_STR_BOOT_STAGE_FMT,
     // 仪表页
     BOX_STR_DASH_NEXT,
     BOX_STR_DASH_MANUAL,

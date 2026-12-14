@@ -19,8 +19,10 @@ typedef struct {
 } box_ui_hooks_t;
 
 // 构建开机页与主界面（需要 LVGL 锁）。返回后先播开机动画，随后自动进入仪表页。
+// prev_boot_stage > 0 表示上一次启动没有跑完（掉进重启循环）：开机页会显示它
+// 停在哪个阶段，方便没有串口日志时定位崩溃点。
 void box_ui_start(box_cfg_t *cfg, box_state_t *state,
-                  const box_ui_hooks_t *hooks);
+                  const box_ui_hooks_t *hooks, uint32_t prev_boot_stage);
 
 // 按键事件（需要 LVGL 锁）。btn/ev 取值与 bsp_button.h 的 bsp_btn_t /
 // bsp_btn_ev_t 一致，这里用 int 传递以免头文件把 BSP 类型带进界面层。

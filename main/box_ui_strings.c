@@ -16,6 +16,7 @@ static const char *const STRINGS[BOX_STR_COUNT] = {
     [BOX_STR_BRAND_BOX] = "BOX",
     [BOX_STR_BRAND_SUB] = "APRS 外接显示屏",
     [BOX_STR_BOOT_TAG] = "AI PASSPORT",
+    [BOX_STR_BOOT_STAGE_FMT] = "上次启动停在第 %u 步",
     // 仪表页
     [BOX_STR_DASH_NEXT] = "下次上报",
     [BOX_STR_DASH_MANUAL] = "手动",

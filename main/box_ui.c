@@ -1049,6 +1049,8 @@ static void splash_done_cb(lv_timer_t *timer) {
     }
 }
 
+static uint32_t s_prev_boot_stage;
+
 static void build_splash(void) {
     s_splash_scr = lv_obj_create(NULL);
     lv_obj_remove_style_all(s_splash_scr);
@@ -1075,14 +1077,26 @@ static void build_splash(void) {
     lv_obj_set_width(sub, BT_SCREEN_W);
     lv_obj_set_style_text_align(sub, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(sub, 0, 196);
+
+    if (s_prev_boot_stage > 0) {
+        // 上一次启动没跑完：把停住的阶段号留在屏幕上，用户不用接串口也能反馈。
+        char text[48];
+        format_uint(text, sizeof(text), box_str(BOX_STR_BOOT_STAGE_FMT),
+                    s_prev_boot_stage);
+        lv_obj_t *diag = label_new(s_splash_scr, &box_font_12, BT_ERR, text);
+        lv_obj_set_width(diag, BT_SCREEN_W);
+        lv_obj_set_style_text_align(diag, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_pos(diag, 0, 230);
+    }
 }
 
 // ─── 对外接口 ───
 
 void box_ui_start(box_cfg_t *cfg, box_state_t *state,
-                  const box_ui_hooks_t *hooks) {
+                  const box_ui_hooks_t *hooks, uint32_t prev_boot_stage) {
     s_cfg = cfg;
     s_state = state;
+    s_prev_boot_stage = prev_boot_stage;
     if (hooks != NULL) s_hooks = *hooks;
     box_state_snapshot(state, &s_snap);
     s_rendered_version = s_snap.version;
@@ -1106,7 +1120,8 @@ void box_ui_start(box_cfg_t *cfg, box_state_t *state,
 
     build_splash();
     lv_screen_load(s_splash_scr);
-    lv_timer_create(splash_done_cb, 1400, NULL);
+    // 正常启动 1.4 秒淡出；上次异常重启则多停 4 秒，让阶段号看得清。
+    lv_timer_create(splash_done_cb, s_prev_boot_stage > 0 ? 4000 : 1400, NULL);
 
     set_page(PAGE_DASH);
     lv_timer_create(tick_cb, 350, NULL);

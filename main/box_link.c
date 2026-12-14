@@ -150,7 +150,7 @@ void box_link_start(box_cfg_t *cfg, const box_cfg_store_t *store,
     box_proto_set_io(&s_proto, &io);
 
     // 先建任务再装驱动：驱动缓冲和任务栈抢同一个堆，顺序反了会建任务失败。
-    if (xTaskCreate(link_task, "box_link", 6144, NULL, 3, NULL) != pdPASS) {
+    if (xTaskCreate(link_task, "box_link", 8192, NULL, 3, NULL) != pdPASS) {
         ESP_LOGE(TAG, "串口任务创建失败，串口协议不可用");
         return;
     }

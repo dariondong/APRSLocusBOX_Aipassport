@@ -21,6 +21,7 @@
 #include "box_store.h"
 #include "box_ui.h"
 #include "box_ui_strings.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_sleep.h"
 #include "esp_system.h"
@@ -41,6 +42,14 @@ typedef struct {
     bsp_btn_t btn;
     bsp_btn_ev_t event;
 } input_event_t;
+
+// 启动阶段诊断：RTC 保留内存在 panic/软复位后仍然有效。
+// 上次没走到 BOOT_STAGE_DONE 就把数字显示在开机页，替代串口日志。
+#define BOOT_STAGE_DONE 90
+RTC_NOINIT_ATTR static uint32_t s_boot_stage;
+static uint32_t s_prev_boot_stage;
+
+static void boot_stage(uint32_t stage) { s_boot_stage = stage; }
 
 static box_cfg_t s_cfg;
 static box_state_t s_state;
@@ -189,21 +198,25 @@ static void battery_task(void *argument) {
     }
 }
 
+// 状态快照有 4.3KB（台站/事件环形缓冲），不能放在任务栈上：
+// 这里用 BSS 静态缓冲，任务栈只留普通局部变量。
+static box_state_t s_idle_snapshot;
+
 static void idle_task(void *argument) {
     (void)argument;
     uint32_t last_rx_seen = 0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(300));
-        box_state_t snapshot;
-        box_state_snapshot(&s_state, &snapshot);
-        if (snapshot.last_rx_ms != last_rx_seen && snapshot.last_rx_ms != 0) {
-            last_rx_seen = snapshot.last_rx_ms;
+        box_state_snapshot(&s_state, &s_idle_snapshot);
+        const box_state_t *snapshot = &s_idle_snapshot;
+        if (snapshot->last_rx_ms != last_rx_seen && snapshot->last_rx_ms != 0) {
+            last_rx_seen = snapshot->last_rx_ms;
             s_last_activity_ms = now_ms();
         }
         // 手机喂来的位置只有 60 秒新鲜度：超时后主动作废并记一条事件，
         // 避免界面/后续逻辑把上一次的坐标当成"当前位置"。
-        if (snapshot.pos.valid && snapshot.pos_at_ms != 0 &&
-            now_ms() - snapshot.pos_at_ms > 60000u) {
+        if (snapshot->pos.valid && snapshot->pos_at_ms != 0 &&
+            now_ms() - snapshot->pos_at_ms > 60000u) {
             box_state_apply_pos(&s_state, true, NULL);
             box_state_add_event(&s_state, "POS", box_str(BOX_STR_EV_POS_STALE),
                                 now_ms() / 1000u);
@@ -225,12 +238,18 @@ static void idle_task(void *argument) {
 // ─── 入口 ───
 
 void app_main(void) {
+    s_prev_boot_stage = (s_boot_stage > 0 && s_boot_stage < BOOT_STAGE_DONE)
+                            ? s_boot_stage
+                            : 0;
+    boot_stage(1);
+
     const uint32_t wake_causes = esp_sleep_get_wakeup_causes();
     if (wake_causes & (1u << ESP_SLEEP_WAKEUP_GPIO)) {
         // 按键唤醒后那颗键还按着：先挡住它的动作，直到松手。
         key_guard_arm(&s_key_guard, esp_timer_get_time(), KEY_GUARD_MAX_US);
     }
 
+    boot_stage(2);
     bsp_i2c_init();
 
     if (bsp_display_init() != ESP_OK || bsp_lvgl_init() == NULL) {
@@ -243,9 +262,11 @@ void app_main(void) {
     box_state_init(&s_state);
     box_state_set_lock(state_lock, state_unlock);
 
+    boot_stage(3);
     const bool store_ok = box_store_init(&s_store) == ESP_OK;
     box_cfg_load(&s_cfg, store_ok ? &s_store : NULL);
 
+    boot_stage(4);
     if (input_dispatch_init() != ESP_OK) {
         ESP_LOGE(TAG, "按键队列初始化失败");
     }
@@ -262,17 +283,20 @@ void app_main(void) {
         ESP_LOGW(TAG, "电量计初始化失败，电量显示为 --");
     }
 
+    boot_stage(5);
     box_beep_init(s_cfg.beep_vol);
 
     s_ui_hooks.save_cfg = ui_save_cfg;
     s_ui_hooks.apply_cfg = ui_apply_cfg;
     s_ui_hooks.beep = ui_beep;
     s_ui_hooks.ctx = NULL;
+    boot_stage(6);
     if (bsp_lvgl_lock(1000)) {
-        box_ui_start(&s_cfg, &s_state, &s_ui_hooks);
+        box_ui_start(&s_cfg, &s_state, &s_ui_hooks, s_prev_boot_stage);
         bsp_lvgl_unlock();
     }
 
+    boot_stage(7);
     s_last_activity_ms = now_ms();
     box_link_start(&s_cfg, store_ok ? &s_store : NULL, &s_state, on_cfg_changed,
                    NULL);
@@ -280,10 +304,11 @@ void app_main(void) {
     if (xTaskCreate(battery_task, "box_batt", 4096, NULL, 2, NULL) != pdPASS) {
         ESP_LOGW(TAG, "电量任务创建失败");
     }
-    if (xTaskCreate(idle_task, "box_idle", 3072, NULL, 2, NULL) != pdPASS) {
+    if (xTaskCreate(idle_task, "box_idle", 4096, NULL, 2, NULL) != pdPASS) {
         ESP_LOGW(TAG, "息屏任务创建失败");
     }
 
-    ESP_LOGI(TAG, "APRSlocusBOX %s 就绪（NVS %s）", BOX_FW_VERSION,
-             store_ok ? "已挂载" : "不可用");
+    boot_stage(BOOT_STAGE_DONE);
+    ESP_LOGI(TAG, "APRSlocusBOX %s 就绪（NVS %s，上次启动阶段 %u）", BOX_FW_VERSION,
+             store_ok ? "已挂载" : "不可用", (unsigned)s_prev_boot_stage);
 }
