@@ -42,7 +42,7 @@ jobs:
           # 这样排障不依赖被网络挡住的 Actions 原始日志。
           command: >-
             bash -o pipefail -c './tools/validate.sh --firmware 2>&1
-            | tee /app/build-failure.log'
+            | tee ./build-failure.log'
 
       - name: Upload build log on failure
         if: failure()
