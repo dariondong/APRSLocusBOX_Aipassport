@@ -22,16 +22,16 @@ APRSlocusBOX 应用内嵌三个由 Noto Sans CJK SC Regular 生成的 LVGL 9 位
 
 | 文件 | 字号 / 位深 | 字符集 | 目标位置 |
 | --- | --- | --- | --- |
-| [`fonts/box_font_12.c`](fonts/box_font_12.c) | 12 px，4 bpp | 可打印 ASCII + `main/box_ui_strings.c` 的全部码点（259 字形） | 标签、说明、底部提示 |
+| [`fonts/box_font_12.c`](fonts/box_font_12.c) | 12 px，4 bpp | ASCII + 界面文案 + GB2312 一级字库（3,855 字形） | 标签、说明、动态备注文本 |
 | [`fonts/box_font_16.c`](fonts/box_font_16.c) | 16 px，4 bpp | ASCII + 界面文案 + GB2312 一级字库（3,855 字形） | 正文与动态文本 |
-| [`fonts/box_font_20.c`](fonts/box_font_20.c) | 20 px，4 bpp | 可打印 ASCII + 界面文案（259 字形） | 页面标题 |
+| [`fonts/box_font_20.c`](fonts/box_font_20.c) | 20 px，4 bpp | 可打印 ASCII + 界面文案（262 字形） | 页面标题 |
 
 - 修改界面文案后重新生成：`python3 tools/gen_box_fonts.py`；脚本同时写出
   `main/box_font_coverage.[ch]`（用于净化动态文本的码点表）。源 OTF 不入库，
   获取方式写在脚本头部注释里。
 - `tests/test_box_font_coverage.c` 会在任何界面文案用到子集外字符时失败，
   缺字在刷机前就被主机测试拦住。
-- Flash 占用：三个字体合计约占应用镜像 0.3 MB。
+- Flash 占用：三个字体合计约占应用镜像 0.6 MB。
 
 ## 图片（images）
 

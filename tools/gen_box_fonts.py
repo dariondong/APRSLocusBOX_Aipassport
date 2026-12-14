@@ -194,7 +194,9 @@ def main() -> int:
     print(f"UI strings: {len(ui)} codepoints; GB2312 L1: {len(level1)}; "
           f"16px set: {len(full)}")
     print("Generating fonts...")
-    run_font_conv(source, 12, small, FONT_DIR / "box_font_12.c")
+    # 12px 也承载动态文本（附近台站的备注），所以同样带 GB2312 一级字库；
+    # 否则净化表放行、字体却没字形，屏幕上会出现方块。
+    run_font_conv(source, 12, full, FONT_DIR / "box_font_12.c")
     run_font_conv(source, 16, full, FONT_DIR / "box_font_16.c")
     run_font_conv(source, 20, small, FONT_DIR / "box_font_20.c")
     write_coverage(full)

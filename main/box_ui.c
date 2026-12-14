@@ -57,6 +57,14 @@ static int s_set_off;
 static int s_battery_soc = -1;
 static int s_heap_kb = -1;
 
+// 按住 UP/DOWN 连续滚动（长按不再翻页/返回）
+#define HOLD_REPEAT_DELAY_MS 420u
+#define HOLD_REPEAT_PERIOD_MS 110u
+static int s_held_btn = -1;
+static uint32_t s_hold_started;
+static uint32_t s_hold_last;
+static void hold_repeat_cb(lv_timer_t *timer);
+
 static lv_obj_t *s_main_scr;
 static lv_obj_t *s_splash_scr;
 static lv_obj_t *s_page_obj[PAGE_COUNT];
@@ -170,7 +178,10 @@ static void label_right(lv_obj_t *label, int x, int y, int width) {
 }
 
 static void label_dot(lv_obj_t *label, int width) {
-    lv_obj_set_width(label, width);
+    // LVGL 9 的省略号模式只有在文本高度超过标签高度时才截断：
+    // 只设宽度会自适应成多行（列表里就叠成一团）。高度必须钉成一行。
+    const lv_font_t *font = lv_obj_get_style_text_font(label, LV_PART_MAIN);
+    lv_obj_set_size(label, width, lv_font_get_line_height(font));
     lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
 }
 
@@ -280,13 +291,13 @@ static void build_dash(void) {
 
     s_next_caption = label_new(page, &box_font_12, BT_MUTED,
                                box_str(BOX_STR_DASH_NEXT));
-    lv_obj_set_pos(s_next_caption, 0, 80);
+    lv_obj_set_pos(s_next_caption, 0, 78);
 
     s_ival = label_new(page, &lv_font_montserrat_12, BT_DIM, "");
-    label_right(s_ival, 120, 80, 88);
+    label_right(s_ival, 120, 78, 88);
 
     s_next = label_new(page, &lv_font_montserrat_48, BT_ACCENT, "--:--");
-    lv_obj_set_pos(s_next, -1, 90);
+    lv_obj_set_pos(s_next, -1, 94);
 
     bt_hline(page, 0, 148, BODY_W, BT_LINE);
 
@@ -297,13 +308,16 @@ static void build_dash(void) {
     for (int i = 0; i < 6; i++) {
         const int row = i / 2;
         const int col = i % 2;
-        const int x = col * 104;
+        // 左列：标签 0..48，值右对齐 44..96；右列：标签 108..，值 156..208。
+        // 中间至少留 12px，避免出现「--手机电量」这种连在一起的观感。
+        const int label_x = col == 0 ? 0 : 108;
+        const int value_x = col == 0 ? 44 : 156;
         const int y = 156 + row * 21;
         lv_obj_t *label = label_new(page, &box_font_12, BT_MUTED,
                                     box_str(labels[i]));
-        lv_obj_set_pos(label, x, y);
+        lv_obj_set_pos(label, label_x, y);
         s_tel_value[i] = label_new(page, &lv_font_montserrat_16, BT_TEXT, "--");
-        label_right(s_tel_value[i], x + 52, y - 1, 52);
+        label_right(s_tel_value[i], value_x, y - 1, 52);
     }
 }
 
@@ -367,13 +381,16 @@ static void refresh_dash(void) {
     label_set(s_ival, ival);
     if (tel_has(tel, BOX_TEL_NEXT) && tel->next_s < 0) {
         bt_text(s_next, &box_font_20, BT_ACCENT);
+        lv_obj_set_pos(s_next, 0, 108);  // CJK20 在 52px 主数字槽里居中
         label_set(s_next, box_str(BOX_STR_DASH_MANUAL));
     } else if (tel_has(tel, BOX_TEL_NEXT)) {
         bt_text(s_next, &lv_font_montserrat_48, BT_ACCENT);
+        lv_obj_set_pos(s_next, -1, 94);
         box_text_duration(text, sizeof(text), tel->next_s);
         label_set(s_next, text);
     } else {
         bt_text(s_next, &lv_font_montserrat_48, BT_DIM);
+        lv_obj_set_pos(s_next, -1, 94);
         label_set(s_next, "--:--");
     }
 
@@ -734,8 +751,8 @@ static void overlay_row(int y, const char *name, const char *value,
     lv_obj_t *label = label_new(s_overlay, &box_font_12, BT_MUTED, name);
     lv_obj_set_pos(label, BT_MARGIN, y);
     lv_obj_t *data = label_new(s_overlay, &box_font_16, color, value);
-    label_right(data, 116, y - 4, BODY_W - 100);
-    (void)data;
+    label_right(data, 76, y - 4, BODY_W - 68);
+    label_dot(data, BODY_W - 68);
 }
 
 static void open_detail(const box_station_t *row) {
@@ -1125,6 +1142,7 @@ void box_ui_start(box_cfg_t *cfg, box_state_t *state,
 
     set_page(PAGE_DASH);
     lv_timer_create(tick_cb, 350, NULL);
+    lv_timer_create(hold_repeat_cb, 70, NULL);
 }
 
 void box_ui_refresh_cfg(void) {
@@ -1160,77 +1178,116 @@ void box_ui_set_heap_kb(int heap_kb) {
 
 static lv_obj_t *overlay_open(void) { return s_overlay; }
 
+// 上下键在列表页上的"移动一格"（短按与按住重复共用）。
+static void move_selection(bool up) {
+    switch (s_page) {
+        case PAGE_NEAR:
+            if (up) {
+                if (s_near_sel > 0) s_near_sel--;
+            } else if (s_near_sel + 1 < s_snap.near_count) {
+                s_near_sel++;
+            }
+            refresh_near();
+            refresh_hint();
+            break;
+        case PAGE_EVT:
+            if (up) {
+                if (s_evt_off > 0) s_evt_off--;
+            } else {
+                s_evt_off++;
+            }
+            refresh_evt();
+            break;
+        case PAGE_SET:
+            if (up) {
+                if (s_set_sel > 0) s_set_sel--;
+            } else if (s_set_sel + 1 < SET_ITEM_COUNT) {
+                s_set_sel++;
+            }
+            refresh_set();
+            break;
+        default:
+            // 仪表页：按住上下键不翻页（翻页只认短按）。
+            break;
+    }
+}
+
+static void hold_repeat_cb(lv_timer_t *timer) {
+    (void)timer;
+    if (s_held_btn < 0) return;
+    if (s_say_visible || s_overlay != NULL) {
+        s_held_btn = -1;
+        return;
+    }
+    const uint32_t now = lv_tick_get();
+    if (now - s_hold_started < HOLD_REPEAT_DELAY_MS) return;
+    if (now - s_hold_last < HOLD_REPEAT_PERIOD_MS) return;
+    s_hold_last = now;
+    move_selection(s_held_btn == BSP_BTN_UP);
+}
+
 void box_ui_handle_key(int btn, int event) {
     if (s_main_scr == NULL) return;
 
     if (s_say_visible) {
-        hide_say();
+        // 留言横幅：任意键关闭（提示里已写明）。
+        if (event == BSP_BTN_CLICK || event == BSP_BTN_LONG) hide_say();
+        if (event == BSP_BTN_RELEASE) s_held_btn = -1;
         return;
     }
     if (overlay_open() != NULL) {
-        if (event == BSP_BTN_CLICK || event == BSP_BTN_LONG) close_overlay();
+        // 浮层只认 OK（短按或长按）返回：上下键不再意外把详情页关掉。
+        if ((event == BSP_BTN_CLICK || event == BSP_BTN_LONG) && btn == BSP_BTN_OK) {
+            close_overlay();
+        } else if (event == BSP_BTN_RELEASE) {
+            s_held_btn = -1;
+        }
         return;
     }
-    if (event != BSP_BTN_CLICK && event != BSP_BTN_LONG) return;
 
-    const bool click = event == BSP_BTN_CLICK;
+    if (event == BSP_BTN_PRESS) {
+        if (btn == BSP_BTN_UP || btn == BSP_BTN_DOWN) {
+            s_held_btn = btn;
+            s_hold_started = lv_tick_get();
+            s_hold_last = s_hold_started;
+        }
+        return;
+    }
+    if (event == BSP_BTN_RELEASE) {
+        s_held_btn = -1;
+        return;
+    }
+    if (event == BSP_BTN_LONG) {
+        // 长按 OK 回仪表页；上下键的长按交给按住连续滚动，不再翻页/返回。
+        if (btn == BSP_BTN_OK) set_page(PAGE_DASH);
+        return;
+    }
+    if (event != BSP_BTN_CLICK) return;
+
+    s_held_btn = -1;
     const bool up = btn == BSP_BTN_UP;
     const bool down = btn == BSP_BTN_DOWN;
     const bool ok = btn == BSP_BTN_OK;
 
-    if (click) {
-        switch (s_page) {
-            case PAGE_DASH:
-                if (up) {
-                    page_switch(-1);
-                } else if (down) {
-                    page_switch(1);
-                } else if (ok && page_enabled(PAGE_NEAR)) {
-                    set_page(PAGE_NEAR);
-                }
-                return;
-            case PAGE_NEAR:
-                if (up) {
-                    if (s_near_sel > 0) s_near_sel--;
-                } else if (down) {
-                    if (s_near_sel + 1 < s_snap.near_count) s_near_sel++;
-                } else if (ok) {
-                    open_detail(near_selected());
-                    return;
-                }
-                refresh_near();
-                refresh_hint();
-                return;
-            case PAGE_EVT:
-                if (up) {
-                    if (s_evt_off > 0) s_evt_off--;
-                } else if (down) {
-                    s_evt_off++;
-                } else {
-                    return;
-                }
-                refresh_evt();
-                return;
-            default:
-                if (up) {
-                    if (s_set_sel > 0) s_set_sel--;
-                } else if (down) {
-                    if (s_set_sel + 1 < SET_ITEM_COUNT) s_set_sel++;
-                } else if (ok) {
-                    adjust_setting();
-                    return;
-                }
-                refresh_set();
-                return;
+    if (s_page == PAGE_DASH) {
+        if (up) {
+            page_switch(-1);
+        } else if (down) {
+            page_switch(1);
+        } else if (ok && page_enabled(PAGE_NEAR)) {
+            set_page(PAGE_NEAR);
         }
+        return;
     }
-
-    // 长按：OK 回仪表页，↑/↓ 翻页。
-    if (ok) {
-        set_page(PAGE_DASH);
-    } else if (up) {
-        page_switch(-1);
-    } else if (down) {
-        page_switch(1);
+    if (s_page == PAGE_NEAR && ok) {
+        open_detail(near_selected());
+        return;
+    }
+    if (s_page == PAGE_SET && ok) {
+        adjust_setting();
+        return;
+    }
+    if (up || down) {
+        move_selection(up);
     }
 }

@@ -25,9 +25,9 @@ from Noto Sans CJK SC Regular (SIL Open Font License 1.1, full text in
 
 | File | Size / bpp | Characters | Destination |
 | --- | --- | --- | --- |
-| [`fonts/box_font_12.c`](fonts/box_font_12.c) | 12 px, 4 bpp | printable ASCII + every codepoint of `main/box_ui_strings.c` (259 glyphs) | labels, captions, hints |
+| [`fonts/box_font_12.c`](fonts/box_font_12.c) | 12 px, 4 bpp | ASCII + UI strings + GB2312 level-1 (3,855 glyphs) | labels, captions, dynamic comment text |
 | [`fonts/box_font_16.c`](fonts/box_font_16.c) | 16 px, 4 bpp | ASCII + UI strings + GB2312 level-1 (3,855 glyphs) | body text and dynamic text |
-| [`fonts/box_font_20.c`](fonts/box_font_20.c) | 20 px, 4 bpp | printable ASCII + UI strings (259 glyphs) | page titles |
+| [`fonts/box_font_20.c`](fonts/box_font_20.c) | 20 px, 4 bpp | printable ASCII + UI strings (262 glyphs) | page titles |
 
 - Regenerate after changing UI strings: `python3 tools/gen_box_fonts.py`. The
   script also writes `main/box_font_coverage.[ch]`, the codepoint table used to
@@ -35,7 +35,7 @@ from Noto Sans CJK SC Regular (SIL Open Font License 1.1, full text in
   how to obtain it.
 - `tests/test_box_font_coverage.c` fails when any UI string uses a character
   outside the subset, so a missing glyph is caught on the host before flashing.
-- Flash cost: about 0.3 MB of the application image for all three fonts.
+- Flash cost: about 0.6 MB of the application image for all three fonts.
 
 ## Images
 

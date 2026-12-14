@@ -65,6 +65,7 @@ static SemaphoreHandle_t s_state_mutex;
 static volatile uint32_t s_last_activity_ms;
 static bool s_dimmed;
 static bool s_screen_off;
+static uint32_t s_ignore_until_ms;
 
 static uint32_t now_ms(void) {
     return (uint32_t)(esp_timer_get_time() / 1000);
@@ -122,16 +123,25 @@ static void on_cfg_changed(void *ctx, const char *key) {
 // ─── 按键：回调只入队，不碰 LVGL ───
 
 static void process_input(const input_event_t *input) {
-    const bool was_off = s_screen_off;
-    if (was_off || s_dimmed) {
-        // 黑屏/变暗时第一次按键只负责唤醒，不执行页面动作，避免误操作。
+    if (s_screen_off) {
+        // 黑屏时第一次按键只负责唤醒：整个手势（PRESS 之后随之而来的
+        // CLICK/LONG/RELEASE）都吞掉，避免一按就执行页面动作。
         s_screen_off = false;
         s_dimmed = false;
         backlight_apply();
         s_last_activity_ms = now_ms();
-        if (was_off) return;
+        s_ignore_until_ms = now_ms() + 800u;
+        return;
     }
-    if (input->event != BSP_BTN_CLICK && input->event != BSP_BTN_LONG) return;
+    if (s_ignore_until_ms != 0 &&
+        (int32_t)(now_ms() - s_ignore_until_ms) < 0) {
+        return;
+    }
+    if (s_dimmed) {
+        // 变暗未息屏：先恢复亮度，动作照常执行。
+        s_dimmed = false;
+        backlight_apply();
+    }
     s_last_activity_ms = now_ms();
     if (!bsp_lvgl_lock(500)) return;
     box_ui_handle_key(input->btn, input->event);
