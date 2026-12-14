@@ -51,6 +51,9 @@ static box_state_t s_snap;
 static uint32_t s_rendered_version;
 
 static int s_page = PAGE_DASH;
+// 列表页的“选择/滚动”模式：默认（false）时 ↑↓ 翻页；按 OK 进入后 ↑↓ 才移动选中项，
+// 长按 OK 退出。这样雷达/附近/事件/设置页也能正常上一页/下一页。
+static bool s_focus;
 static int s_near_sel;
 static int s_near_off;
 static int s_evt_off;
@@ -1242,7 +1245,44 @@ static void refresh_title(void) {
     }
 }
 
+static bool page_is_list(int page) {
+    return page == PAGE_RADAR || page == PAGE_NEAR || page == PAGE_EVT ||
+           page == PAGE_SET;
+}
+
+// 列表页进入“选择/滚动”模式还必须有内容可选（雷达/附近无台站时先不进入）。
+static bool page_can_focus(int page) {
+    if (page == PAGE_RADAR || page == PAGE_NEAR) {
+        return s_snap.near_count > 0;
+    }
+    return page == PAGE_EVT || page == PAGE_SET;
+}
+
 static void refresh_hint(void) {
+    // 附近/雷达数据被清空时自动退回翻页模式，避免停在无内容的“选择”模式。
+    if (s_focus && (s_page == PAGE_RADAR || s_page == PAGE_NEAR) &&
+        s_snap.near_count == 0) {
+        s_focus = false;
+    }
+    if (s_focus) {
+        switch (s_page) {
+            case PAGE_RADAR:
+                label_set(s_hint, box_str(BOX_STR_HINT_RADAR));
+                break;
+            case PAGE_NEAR:
+                label_set(s_hint, box_str(s_snap.near_count > 0
+                                              ? BOX_STR_HINT_NEAR
+                                              : BOX_STR_HINT_NEAR_EMPTY));
+                break;
+            case PAGE_EVT:
+                label_set(s_hint, box_str(BOX_STR_HINT_EVT));
+                break;
+            default:
+                label_set(s_hint, box_str(BOX_STR_HINT_SET));
+                break;
+        }
+        return;
+    }
     switch (s_page) {
         case PAGE_DASH:
             label_set(s_hint, box_str(BOX_STR_HINT_DASH));
@@ -1251,17 +1291,20 @@ static void refresh_hint(void) {
             label_set(s_hint, box_str(BOX_STR_HINT_POS));
             break;
         case PAGE_RADAR:
-            label_set(s_hint, box_str(BOX_STR_HINT_RADAR));
+            label_set(s_hint, box_str(s_snap.near_count > 0
+                                          ? BOX_STR_HINT_RADAR_PAGE
+                                          : BOX_STR_HINT_DASH));
             break;
         case PAGE_NEAR:
-            label_set(s_hint, box_str(s_snap.near_count > 0 ? BOX_STR_HINT_NEAR
-                                                           : BOX_STR_HINT_NEAR_EMPTY));
+            label_set(s_hint, box_str(s_snap.near_count > 0
+                                          ? BOX_STR_HINT_NEAR_PAGE
+                                          : BOX_STR_HINT_DASH));
             break;
         case PAGE_EVT:
-            label_set(s_hint, box_str(BOX_STR_HINT_EVT));
+            label_set(s_hint, box_str(BOX_STR_HINT_EVT_PAGE));
             break;
         default:
-            label_set(s_hint, box_str(BOX_STR_HINT_SET));
+            label_set(s_hint, box_str(BOX_STR_HINT_SET_PAGE));
             break;
     }
 }
@@ -1299,6 +1342,7 @@ static void set_page(int page) {
         page = (page + 1) % PAGE_COUNT;
     }
     s_page = page;
+    s_focus = false;
     for (int i = 0; i < PAGE_COUNT; i++) {
         if (i == s_page) {
             lv_obj_clear_flag(s_page_obj[i], LV_OBJ_FLAG_HIDDEN);
@@ -1617,13 +1661,31 @@ static void move_selection(bool up) {
     }
 }
 
-// 短按 OK 的语义固定为「确认 / 进入」，不再在仪表或位置页兼任跳转/返回。
+// 短按语义（两段式）：
+//   翻页模式（默认）：↑↓ 上一页/下一页；OK 在列表页进入“选择/滚动”模式。
+//   选择模式：↑↓ 移动/滚动；OK 详情/调整；长按 OK 退出选择模式。
+//   仪表/位置页没有选择模式，OK 无动作。
 static void click_action(int btn) {
     const bool up = btn == BSP_BTN_UP;
     const bool down = btn == BSP_BTN_DOWN;
     const bool ok = btn == BSP_BTN_OK;
 
-    if (s_page == PAGE_DASH || s_page == PAGE_POS) {
+    if (!s_focus) {
+        if (page_is_list(s_page)) {
+            if (ok) {
+                if (page_can_focus(s_page)) {
+                    s_focus = true;
+                    refresh_hint();
+                }
+                return;
+            }
+            if (up) {
+                page_switch(-1);
+            } else if (down) {
+                page_switch(1);
+            }
+            return;
+        }
         if (up) {
             page_switch(-1);
         } else if (down) {
@@ -1645,7 +1707,7 @@ static void click_action(int btn) {
 static void hold_repeat_cb(lv_timer_t *timer) {
     (void)timer;
     if (s_held_btn < 0) return;
-    if (s_say_visible || s_overlay != NULL) {
+    if (s_say_visible || s_overlay != NULL || !s_focus) {
         s_held_btn = -1;
         return;
     }
@@ -1658,10 +1720,10 @@ static void hold_repeat_cb(lv_timer_t *timer) {
 }
 
 // 三键定义（自己按 PRESS/RELEASE 判定，不依赖组件的 SINGLE_CLICK/DOUBLE_CLICK）：
-//   短按 ↑/↓ ：列表页移动选中项；仪表 / 位置页上一页 / 下一页
-//   按住 ↑/↓ ：列表页连续移动（不翻页、不返回）
-//   短按 OK  ：确认 / 进入（台站详情、调整设置）
-//   长按 OK  ：返回上一级（列表页回仪表；浮层关闭）
+//   短按 ↑/↓ ：默认翻页（所有页都能上一页/下一页）；进入列表选择模式后移动选中项/滚动
+//   按住 ↑/↓ ：仅在列表选择模式下连续移动
+//   短按 OK  ：列表页进入选择模式；选择模式下打开详情 / 调整设置
+//   长按 OK  ：退出选择模式 → 关闭浮层 → 回到仪表页
 // 这样单击在松手瞬间生效，快速连按也不会被组件合成 DOUBLE_CLICK 后丢掉。
 void box_ui_handle_key(int btn, int event) {
     if (s_main_scr == NULL) return;
@@ -1682,7 +1744,8 @@ void box_ui_handle_key(int btn, int event) {
         s_press_at = lv_tick_get();
         s_hold_repeated = false;
         s_long_fired = false;
-        if (s_overlay == NULL && (btn == BSP_BTN_UP || btn == BSP_BTN_DOWN)) {
+        if (s_overlay == NULL && s_focus &&
+            (btn == BSP_BTN_UP || btn == BSP_BTN_DOWN)) {
             s_held_btn = btn;
             s_hold_started = s_press_at;
             s_hold_last = s_press_at;
@@ -1694,6 +1757,9 @@ void box_ui_handle_key(int btn, int event) {
             s_long_fired = true;
             if (s_overlay != NULL) {
                 close_overlay();
+            } else if (s_focus) {
+                s_focus = false;
+                refresh_hint();
             } else {
                 set_page(PAGE_DASH);
             }
