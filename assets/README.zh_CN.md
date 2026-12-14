@@ -25,7 +25,7 @@ APRSlocusBOX 应用内嵌三个由 Noto Sans CJK SC Regular 生成的 LVGL 9 位
 | [`fonts/box_font_12.c`](fonts/box_font_12.c) | 12 px，4 bpp | 可打印 ASCII + 界面文案（279 字形） | 标签、说明、底部提示（仅静态文案） |
 | [`fonts/box_font_16.c`](fonts/box_font_16.c) | 16 px，4 bpp | ASCII + 界面文案 + GB2312 一级字库（3,855 字形） | 正文与动态文本 |
 | [`fonts/box_font_20.c`](fonts/box_font_20.c) | 20 px，4 bpp | 可打印 ASCII + 界面文案（279 字形） | 页面标题 |
-| [`fonts/box_font_48.c`](fonts/box_font_48.c) | 48 px，4 bpp | `0-9`、`:`、`-`（12 字形） | 仪表页倒计时主数字（替代 LVGL 内置 Montserrat 48） |
+| [`fonts/box_font_48.c`](fonts/box_font_48.c) | 48 px，4 bpp | `0-9`、`A-Z`、`:`、`-`（38 字形） | 仪表页倒计时主数字与位置页网格（替代 LVGL 内置 Montserrat 48） |
 
 - 修改界面文案后重新生成：`python3 tools/gen_box_fonts.py`；脚本同时写出
   `main/box_font_coverage.[ch]`（用于净化动态文本的码点表）。源 OTF 不入库，

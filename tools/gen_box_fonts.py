@@ -13,7 +13,7 @@ Outputs (all committed, because CI does not install font tooling):
     assets/fonts/box_font_12.c       C labels and UI text, ASCII + UI strings
     assets/fonts/box_font_16.c       body / dynamic text, ASCII + UI + GB2312 L1
     assets/fonts/box_font_20.c       page titles, ASCII + UI strings
-    assets/fonts/box_font_48.c       dashboard countdown digits only (0-9 : -)
+    assets/fonts/box_font_48.c       countdown/grid display (0-9 A-Z : -)
     main/box_font_coverage.c         sorted codepoints covered by box_font_16
     main/box_font_coverage.h
 
@@ -203,9 +203,9 @@ def main() -> int:
     run_font_16 = full
     run_font_conv(source, 16, run_font_16, FONT_DIR / "box_font_16.c")
     run_font_conv(source, 20, small, FONT_DIR / "box_font_20.c")
-    # 仪表页主倒计时只需要数字与冒号：用 11 个字形的 48px 字体替代 LVGL 内置
-    # Montserrat 48（后者占 ~97KB Flash，这里约 15KB）。
-    digits = {ord(c) for c in "0123456789:-"}
+    # 仪表页倒计时（数字/冒号）+ 位置页网格（A-Z/数字）：用 ~38 字形的 48px 字体
+    # 替代 LVGL 内置 Montserrat 48（后者占 ~97KB Flash）。
+    digits = {ord(c) for c in "0123456789:-ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
     run_font_conv(source, 48, digits, FONT_DIR / "box_font_48.c")
     write_coverage(full)
     print("Done. Build and flash; run the host font-coverage test afterwards.")

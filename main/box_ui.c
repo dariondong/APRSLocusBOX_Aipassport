@@ -475,8 +475,8 @@ static void build_pos(void) {
                                   box_str(BOX_STR_POS_GRID));
     lv_obj_set_pos(caption, 0, 0);
 
-    s_pos_grid = label_new(page, &lv_font_montserrat_48, BT_DIM, "--");
-    lv_obj_set_pos(s_pos_grid, -1, 12);
+    s_pos_grid = label_new(page, &box_font_48, BT_DIM, "--");
+    lv_obj_set_pos(s_pos_grid, -1, 16);
 
     s_pos_dot = lv_obj_create(page);
     lv_obj_remove_style_all(s_pos_dot);
@@ -513,7 +513,7 @@ static void refresh_pos(void) {
     if (valid) {
         char grid[8];
         box_text_grid(s_snap.pos.lat, s_snap.pos.lon, grid, sizeof(grid));
-        bt_text(s_pos_grid, &lv_font_montserrat_48, BT_ACCENT);
+        bt_text(s_pos_grid, &box_font_48, BT_ACCENT);
         label_set(s_pos_grid, grid);
 
         const uint32_t age_s = (lv_tick_get() - s_pos_lv_at) / 1000u;
@@ -563,7 +563,7 @@ static void refresh_pos(void) {
         }
         label_set(s_pos_value[4], text);
     } else {
-        bt_text(s_pos_grid, &lv_font_montserrat_48, BT_DIM);
+        bt_text(s_pos_grid, &box_font_48, BT_DIM);
         label_set(s_pos_grid, "--");
         label_set(s_pos_status, box_str(BOX_STR_POS_WAIT));
         lv_obj_set_style_bg_color(s_pos_dot, lv_color_hex(BT_DIM), 0);

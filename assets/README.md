@@ -28,7 +28,7 @@ from Noto Sans CJK SC Regular (SIL Open Font License 1.1, full text in
 | [`fonts/box_font_12.c`](fonts/box_font_12.c) | 12 px, 4 bpp | printable ASCII + UI strings (279 glyphs) | labels, captions, hints (static text only) |
 | [`fonts/box_font_16.c`](fonts/box_font_16.c) | 16 px, 4 bpp | ASCII + UI strings + GB2312 level-1 (3,855 glyphs) | body text and dynamic text |
 | [`fonts/box_font_20.c`](fonts/box_font_20.c) | 20 px, 4 bpp | printable ASCII + UI strings (279 glyphs) | page titles |
-| [`fonts/box_font_48.c`](fonts/box_font_48.c) | 48 px, 4 bpp | `0-9`, `:`, `-` (12 glyphs) | dashboard countdown digits (replaces LVGL Montserrat 48) |
+| [`fonts/box_font_48.c`](fonts/box_font_48.c) | 48 px, 4 bpp | `0-9`, `A-Z`, `:`, `-` (38 glyphs) | dashboard countdown digits and Maidenhead grid (replaces LVGL Montserrat 48) |
 
 - Regenerate after changing UI strings: `python3 tools/gen_box_fonts.py`. The
   script also writes `main/box_font_coverage.[ch]`, the codepoint table used to
