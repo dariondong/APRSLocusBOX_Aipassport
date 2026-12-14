@@ -929,6 +929,18 @@ static uint8_t cycle_u8(uint8_t current, const uint8_t *values, size_t count) {
     return values[(index + 1) % count];
 }
 
+static uint16_t cycle_u16(uint16_t current, const uint16_t *values,
+                          size_t count) {
+    size_t index = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (values[i] == current) {
+            index = i;
+            break;
+        }
+    }
+    return values[(index + 1) % count];
+}
+
 static void apply_and_save(void) {
     if (s_hooks.save_cfg != NULL) s_hooks.save_cfg(s_hooks.ctx);
     if (s_hooks.apply_cfg != NULL) s_hooks.apply_cfg(s_hooks.ctx);
@@ -936,9 +948,9 @@ static void apply_and_save(void) {
 
 static void adjust_setting(void) {
     static const uint8_t BRIGHT[] = {30, 50, 70, 85, 100};
-    static const uint8_t DIM[] = {0, 15, 30, 60, 120, 300};
+    static const uint16_t DIM[] = {0, 15, 30, 60, 120, 300};
     static const uint8_t DIM_PCT[] = {0, 5, 10, 15, 25, 40};
-    static const uint8_t SLEEP[] = {0, 30, 60, 300};
+    static const uint16_t SLEEP[] = {0, 30, 60, 300};
     static const uint8_t VOL[] = {0, 25, 50, 75, 100};
     switch (s_set_sel) {
         case SET_BRIGHT:
@@ -946,16 +958,16 @@ static void adjust_setting(void) {
                                      sizeof(BRIGHT) / sizeof(BRIGHT[0]));
             break;
         case SET_DIM:
-            s_cfg->dim_s = cycle_u8((uint8_t)s_cfg->dim_s, DIM,
-                                    sizeof(DIM) / sizeof(DIM[0]));
+            s_cfg->dim_s = cycle_u16(s_cfg->dim_s, DIM,
+                                     sizeof(DIM) / sizeof(DIM[0]));
             break;
         case SET_DIM_PCT:
             s_cfg->dim_pct = cycle_u8(s_cfg->dim_pct, DIM_PCT,
                                       sizeof(DIM_PCT) / sizeof(DIM_PCT[0]));
             break;
         case SET_SLEEP:
-            s_cfg->sleep_s = cycle_u8((uint8_t)s_cfg->sleep_s, SLEEP,
-                                      sizeof(SLEEP) / sizeof(SLEEP[0]));
+            s_cfg->sleep_s = cycle_u16(s_cfg->sleep_s, SLEEP,
+                                       sizeof(SLEEP) / sizeof(SLEEP[0]));
             break;
         case SET_BEEP:
             s_cfg->beep = (uint8_t)!s_cfg->beep;
