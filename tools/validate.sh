@@ -5,7 +5,7 @@ mode="${1:---all}"
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 
 usage() {
-    echo "Usage: $0 [--all|--static|--firmware]" >&2
+    echo "Usage: $0 [--all|--static|--firmware|--firmware-en]" >&2
 }
 
 run_static_checks() {
@@ -91,6 +91,15 @@ run_static_checks() {
         main/box_ui_strings.c main/box_font_coverage.c \
         -o "${test_dir}/test_box_font_coverage"
     "${test_dir}/test_box_font_coverage"
+    # 英文默认构建用同一套字体与覆盖表，单独核对英文文案的字形覆盖。
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Imain \
+        tests/test_box_font_coverage.c main/box_text.c main/box_utf8.c \
+        main/box_ui_strings_en.c main/box_font_coverage.c \
+        -DBOX_UI_LANG_EN \
+        -o "${test_dir}/test_box_font_coverage_en"
+    "${test_dir}/test_box_font_coverage_en"
+    # 固定文案的实际像素宽度核对（中英双语，含格式化样例）。
+    PYTHONDONTWRITEBYTECODE=1 python3 tools/check_ui_text_fit.py
 
     for demo in audio low_power ble wifi; do
         "${CC:-cc}" -std=c11 -Wall -Wextra -Werror \
@@ -136,6 +145,36 @@ run_firmware_checks() (
     echo "Firmware build: PASS"
 )
 
+# English-default build for the overseas profile: same source/fonts/protocol,
+# only the UI/event string table is swapped via -D BOX_UI_LANG_EN=ON. The Chinese
+# build above is untouched (separate build directory and output folder).
+run_firmware_checks_en() (
+    local validation_build_dir
+
+    if ! command -v idf.py >/dev/null 2>&1; then
+        echo "ERROR: idf.py is not available; activate ESP-IDF 5.5.3 first." >&2
+        return 1
+    fi
+
+    validation_build_dir="$(mktemp -d /tmp/ai-passport-firmware-en.XXXXXX)"
+    trap 'case "${validation_build_dir}" in /tmp/ai-passport-firmware-en.*) rm -rf -- "${validation_build_dir}" ;; esac' EXIT
+
+    SDKCONFIG_DEFAULTS="${repo_root}/sdkconfig.defaults" \
+        idf.py -B "${validation_build_dir}" \
+        -D "SDKCONFIG=${validation_build_dir}/sdkconfig" \
+        -D "BOX_UI_LANG_EN=ON" build
+    idf.py -B "${validation_build_dir}" merge-bin \
+        -o "${validation_build_dir}/APRSlocusBOX-full.bin"
+    python3 tools/verify_firmware.py "${validation_build_dir}"
+    PYTHONDONTWRITEBYTECODE=1 python3 tools/archive_firmware.py create \
+        "${validation_build_dir}" --archive-root "${repo_root}/build-en/firmware"
+    mkdir -p "${repo_root}/build-en"
+    install -m 0644 \
+        "${validation_build_dir}/APRSlocusBOX-full.bin" \
+        "${repo_root}/build-en/APRSlocusBOX-full.bin"
+    echo "Firmware build (English UI): PASS"
+)
+
 cd "${repo_root}"
 case "${mode}" in
     --all)
@@ -147,6 +186,9 @@ case "${mode}" in
         ;;
     --firmware)
         run_firmware_checks
+        ;;
+    --firmware-en)
+        run_firmware_checks_en
         ;;
     *)
         usage

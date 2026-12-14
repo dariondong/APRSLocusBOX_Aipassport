@@ -117,8 +117,11 @@ tools/gen_box_fonts.py   字体与覆盖表生成脚本
 tests/test_box_*.c       协议 / 配置 / 状态 / UTF-8 / 字体覆盖的主机测试
 ```
 
-界面文案集中在 `main/box_ui_strings.c`：新增中文文案后重新运行
-`python3 tools/gen_box_fonts.py` 生成字体，`tests/test_box_font_coverage.c` 会拦住漏字。
+界面文案集中在 `main/box_ui_strings.c`（中文）；英文默认构建使用同一枚举的
+`main/box_ui_strings_en.c`（`-D BOX_UI_LANG_EN=ON`，见下）。新增中文文案后重新运行
+`python3 tools/gen_box_fonts.py` 生成字体，`tests/test_box_font_coverage.c` 会拦住漏字
+（中英文各跑一次）。`tools/check_ui_text_fit.py` 用生成字体的真实 advance 核对固定文案
+像素宽度与标签宽度（中文 / 英文都查），避免小屏上出现截断或叠字。
 
 动态文本（台站备注、手机留言）会先经过 `box_text_sanitize()`：超出 GB2312 一级字库或
 字体子集的字符替换为 `?`，保证屏幕上不会出现空白/豆腐块。
@@ -130,14 +133,17 @@ tests/test_box_*.c       协议 / 配置 / 状态 / UTF-8 / 字体覆盖的主�
 
 ```bash
 # 本地完整门禁（需要已激活的 ESP-IDF 5.5.3）
-./tools/validate.sh            # 静态检查 + 主机测试 + 固件编译与校验
-./tools/validate.sh --static   # 只跑仓库检查与主机测试
-./tools/validate.sh --firmware # 只编译并校验合并镜像
+./tools/validate.sh              # 静态检查 + 主机测试 + 中文默认固件编译与校验
+./tools/validate.sh --static     # 只跑仓库检查与主机测试
+./tools/validate.sh --firmware   # 只编译中文默认固件（build/APRSlocusBOX-full.bin）
+./tools/validate.sh --firmware-en # 只编译英文默认固件（build-en/APRSlocusBOX-full.bin）
 ```
 
-云端产物：`Build firmware` 工作流（`workflow_dispatch` 可手动触发）的 artifact 里
-`build/APRSlocusBOX-full.bin`，即可从 `0x0` 烧写的合并镜像；归档目录
-`build/firmware/<sha256>/` 另有 ELF/MAP 与 `manifest.json`。
+云端产物：`Build firmware` 工作流（`workflow_dispatch` 可手动触发）有两个并行 job：
+- `build`（中文默认）：artifact `aprslocusbox-<分支>` 里 `build/APRSlocusBOX-full.bin`，
+  即可从 `0x0` 烧写的合并镜像；归档目录 `build/firmware/<sha256>/` 另有 ELF/MAP 与 `manifest.json`。
+- `build-en`（英文默认，供海外站）：artifact `aprslocusbox-en-<分支>` 里
+  `build-en/APRSlocusBOX-full.bin`；仅通过 `-D BOX_UI_LANG_EN=ON` 替换文案表，不覆盖中文构建。
 
 ### 刷写
 

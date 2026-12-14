@@ -3,6 +3,6 @@
 
 #include <stdint.h>
 
-#define BOX_FONT_COVERAGE_COUNT 3855
+#define BOX_FONT_COVERAGE_COUNT 3854
 
 extern const uint32_t box_font_coverage[BOX_FONT_COVERAGE_COUNT];

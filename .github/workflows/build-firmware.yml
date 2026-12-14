@@ -67,6 +67,53 @@ jobs:
             build/firmware/**
           if-no-files-found: error
 
+  build-en:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Restore ccache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: .ccache
+          key: ccache-en-${{ github.ref_type }}-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ccache-en-${{ github.ref_type }}-${{ github.ref_name }}-
+            ccache-en-
+
+      - name: Build English firmware (ESP-IDF 5.5.3 / esp32c3)
+        uses: espressif/esp-idf-ci-action@9d38657f3d789ca759b2b37aaf5ceffbc42c4f0d # v1
+        with:
+          esp_idf_version: v5.5.3
+          target: esp32c3
+          extra_docker_args: >-
+            -e CCACHE_DIR=/app/${{ github.repository }}/.ccache
+            -e IDF_CCACHE_ENABLE=1
+          command: >-
+            bash -o pipefail -c './tools/validate.sh --firmware-en 2>&1
+            | tee ./build-failure-en.log'
+
+      - name: Upload English build log on failure
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: build-log-en-${{ github.run_id }}
+          path: build-failure-en.log
+          if-no-files-found: warn
+
+      - name: Set English artifact name
+        id: artifact_name_en
+        run: echo "name=aprslocusbox-en-${GITHUB_REF_NAME//\//-}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload English firmware artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: ${{ steps.artifact_name_en.outputs.name }}
+          path: |
+            build-en/APRSlocusBOX-full.bin
+            build-en/firmware/**
+          if-no-files-found: error
+
   release:
     if: github.ref_type == 'tag'
     needs: build

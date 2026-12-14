@@ -77,11 +77,23 @@ static void test_format(void) {
     assert(strcmp(out, "1:01:01") == 0);
 
     box_text_uptime(out, sizeof(out), 30);
+#ifdef BOX_UI_LANG_EN
+    assert(strcmp(out, "30s") == 0);
+#else
     assert(strcmp(out, "30 秒") == 0);
+#endif
     box_text_uptime(out, sizeof(out), 120);
+#ifdef BOX_UI_LANG_EN
+    assert(strcmp(out, "2m") == 0);
+#else
     assert(strcmp(out, "2 分钟") == 0);
+#endif
     box_text_uptime(out, sizeof(out), 3600 + 120);
+#ifdef BOX_UI_LANG_EN
+    assert(strcmp(out, "1h 2m") == 0);
+#else
     assert(strcmp(out, "1 小时 2 分") == 0);
+#endif
 
     // Maidenhead 6 位网格：深圳 22.5431N 114.0579E → OL72AN
     box_text_grid(22.5431, 114.0579, out, sizeof(out));

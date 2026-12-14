@@ -1,11 +1,10 @@
 // main/box_ui.c
 // APRSlocusBOX 的 240×320 界面：石墨深色 + 单一琥珀强调，细线分隔、无卡片堆叠。
 //
-// 三键交互模型（分层）：
-//   短按 ↑/↓ ：页面内移动（仪表页上直接翻页）
-//   短按 OK  ：确认/详情/调整
-//   长按 OK  ：回仪表页
-//   长按 ↑/↓ ：上一页 / 下一页
+// 三键交互模型：
+//   短按 ↑/↓ ：列表页移动选中项/滚动，到列表两端再按 → 上一页/下一页；仪表/位置页直接翻页
+//   短按 OK  ：台站详情 / 调整设置
+//   长按 OK  ：关闭浮层 / 回仪表页
 // 顶部圆点指示页，底部一行提示当前上下文可做的动作。
 #include "box_ui.h"
 
@@ -616,7 +615,8 @@ static void build_radar(void) {
                               box_str(BOX_STR_RADAR_RANGE));
     lv_obj_set_pos(cap, 0, 0);
     s_radar_range = label_new(page, &lv_font_montserrat_12, BT_MUTED, "");
-    lv_obj_set_pos(s_radar_range, 28, 0);
+    // 量程值从 x=42 开始：英文 "Range"（36px）不会与数值贴在一起。
+    lv_obj_set_pos(s_radar_range, 42, 0);
     s_radar_count = label_new(page, &box_font_12, BT_MUTED, "");
     label_right(s_radar_count, 108, 0, 100);
 
@@ -929,9 +929,10 @@ static void build_evt(void) {
         const int y = 28 + i * 36;
         s_evt_kind[i] = label_new(page, &box_font_12, BT_ACCENT, "");
         lv_obj_set_pos(s_evt_kind[i], 0, y + 8);
+        // 事件文本列 x=48..156（108px）：英文状态词（Disconnected 等）也能放下。
         s_evt_text[i] = label_new(page, &box_font_16, BT_TEXT, "");
-        lv_obj_set_pos(s_evt_text[i], 52, y + 5);
-        label_dot(s_evt_text[i], 104);
+        lv_obj_set_pos(s_evt_text[i], 48, y + 5);
+        label_dot(s_evt_text[i], 108);
         s_evt_time[i] = label_new(page, &lv_font_montserrat_12, BT_DIM, "");
         label_right(s_evt_time[i], 160, y + 8, 48);
     }
@@ -1114,9 +1115,10 @@ static void overlay_row(int y, const char *name, const char *value,
     if (s_overlay == NULL) return;
     lv_obj_t *label = label_new(s_overlay, &box_font_12, BT_MUTED, name);
     lv_obj_set_pos(label, BT_MARGIN, y);
+    // 值列从 x=80 开始（宽 128）：给英文标签（Firmware/Protocol…）留足空间。
     lv_obj_t *data = label_new(s_overlay, &box_font_16, color, value);
-    label_right(data, 76, y - 4, BODY_W - 68);
-    label_dot(data, BODY_W - 68);
+    label_right(data, 80, y - 4, BODY_W - 72);
+    label_dot(data, BODY_W - 72);
 }
 
 static void open_detail(const box_station_t *row) {
