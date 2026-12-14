@@ -6,8 +6,9 @@
 本仓库基于 [FoloToy AI Passport](https://gitee.com/FoloToy/ai-passport)（MIT）构建，
 在 `feature/aprslocusbox` 分支上实现该应用；`main` 保持上游基线。
 
-> 设备端不发射、不联网。它只做「一块屏 + 三个键」：手机经 USB 串口把状态推过来，
-> 设备按 `APRSlocusBOX` 行协议应答配置与事件。射频与 APRS-IS 全部留在手机上。
+> 设备端不发射、不联网。它只做「一块屏 + 三个键」：手机经 **USB 串口** 或 **BLE 串口**
+> 把状态推过来，设备按 `APRSlocusBOX` 行协议应答配置与事件。射频与 APRS-IS 全部留在手机上。
+> ESP32-C3 没有经典蓝牙 SPP，所以无线走 **BLE NUS**（Nordic UART Service）；USB 线保留作回退与刷机。
 
 ## 界面
 
@@ -45,7 +46,10 @@
 设备实现 [APRSlocusBOX 行协议](https://github.com/dariondong/APRSLocus/blob/main/docs%2Fbox-protocol.md)，
 手机端 `APRSlocus` 的「设备 → APRSlocusBOX」页面可直接管理本设备：
 
-- **传输**：USB CDC（ESP32-C3 原生 USB Serial/JTAG），UTF-8 明文行，`\n` 结尾、`\n`/`\r` 断行；
+- **传输**：USB CDC（ESP32-C3 原生 USB Serial/JTAG）或 **BLE NUS 串口**（广播名 `APRSlocusBOX`，
+  服务 `6E400001-B5A3-F393-E0A9-E50E24DCCA9E`，写特征 `6E400002-…`，通知特征 `6E400003-…`；
+  固件把 ATT MTU 定在 185，按 MTU 分片收发、按行重组）。两条链路共用同一套协议与状态，
+  回复按来源通道返回；USB 与蓝牙可同时连接。UTF-8 明文行，`\n` 结尾、`\n`/`\r` 断行；
   单行 ≤ 159 字节；空行忽略；密码类值（本应用没有）回 `***`。
 - **无握手**：连上后手机只发 `CFG` 回读；设备逐行回 `CFG key=value`。
 - **节流**：手机每 5 秒发 `APP` + `TEL`，每 15 秒发 `NEAR`，喂位置时每 15 秒发 `POS`；
@@ -100,7 +104,8 @@ main/box_text.[ch]       字形覆盖净化 + 数值格式化                   
 main/box_ui_strings.[ch] 全部界面与事件文案（字体子集按这份清单裁剪）
 main/box_ui.[ch]         LVGL 界面：四页 + 浮层 + 三键交互
 main/box_font_coverage.* 字体覆盖表（由脚本生成）
-main/box_link.[ch]       USB Serial/JTAG 链路
+main/box_link.[ch]       行协议链路：USB Serial/JTAG + 回复路由（带协议互斥锁）
+main/box_ble.[ch]        BLE NUS 外设（NimBLE）：广播、GATT 收发、分片通知
 main/box_store.[ch]      NVS 持久化
 main/box_beep.[ch]       ES8311 提示音（懒初始化，失败不影响主流程）
 main/main.c              启动顺序、按键队列、息屏/变暗、状态锁
@@ -141,12 +146,25 @@ esptool.py --chip esp32c3 -p /dev/ttyACM0 write_flash 0x0 APRSlocusBOX-full.bin
 合并镜像在 NVS 区间是 `0xFF`，**不保证保留已有配置**：刷写后呼号、亮度等设置会回到默认值。
 刷写在获得用户明确同意后再执行。
 
+## 连接手机端
+
+需要在手机 **APRSlocus** 的「设置 → 设备 → APRSlocusBOX」里绑定：
+
+- **USB**：用 OTG 数据线连接，扫描后选择 `USB JTAG/serial debug unit · CDC-ACM`（`303a:1001`）。
+- **BLE**：扫描后选择 `APRSlocusBOX`（无需系统配对）。手机端需包含 `feature/box-ble` 分支的
+  BLE 盒子传输支持（`com.aprslocus/blebox` 独立通道；TNC 的 BLE 链路不受影响）。
+- 扫描 BLE 需要蓝牙运行时权限（Android 12+ 的「附近设备」）；首次连接会请求一次。
+- 设备配置 `CFG` 回读后即可在手机端逐项编辑；USB 与 BLE 任一通道都能管盒子。
+
 ## 已知限制（真机验证前）
 
 - 设备没有射频与 APRS-IS：`BEACON` / `STATUS` / `NET` 一律回 `EVT ERR no-radio`（这是产品定位，不是缺陷）。
 - 手机端盒子页的 `link/host/port/bsec/gps/pass` 等 APRS-IS 相关键本应用不提供，页面显示 `—`。
 - 提示音依赖 ES8311 初始化成功；失败时静默降级。
 - 所有设备行为（串口枚举、DTR/RTS 打开、屏幕观感、按键手感、提示音）尚未在真机验证。
+- **BLE 链路**（固件 NUS 外设 + 手机端 BLE 盒子传输）只做了编译与静态检查，尚未在真机上联调：
+  首次连接时序、MTU 协商、通知订阅与重连需要在真机确认。
+- 手机端 BLE 盒子传输目前只做了 Android 编译；未新增 iOS 原生实现（iOS 端仍只能 USB / SPP 设备）。
 
 ## 许可
 
