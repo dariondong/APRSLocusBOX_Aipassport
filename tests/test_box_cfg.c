@@ -52,16 +52,18 @@ static void test_defaults(void) {
     assert(cfg.beep_vol == 60);
     assert(cfg.page_near == 1);
     assert(cfg.page_evt == 1);
+    assert(cfg.ble == 1);
 }
 
 static void test_key_table(void) {
-    assert(box_cfg_key_count() == 11);
+    assert(box_cfg_key_count() == 12);
     assert(strcmp(box_cfg_key_at(0), "call") == 0);
     assert(strcmp(box_cfg_key_at(1), "ssid") == 0);
     assert(strcmp(box_cfg_key_at(2), "name") == 0);
     assert(strcmp(box_cfg_key_at(3), "bright") == 0);
     assert(strcmp(box_cfg_key_at(10), "page_evt") == 0);
-    assert(box_cfg_key_at(11) == NULL);
+    assert(strcmp(box_cfg_key_at(11), "ble") == 0);
+    assert(box_cfg_key_at(12) == NULL);
 }
 
 static void test_set_numbers(void) {
@@ -91,6 +93,8 @@ static void test_set_numbers(void) {
     assert(box_cfg_set(&cfg, "dim_pct", "41") == BOX_CFG_BAD_VALUE);
     assert(box_cfg_set(&cfg, "beep", "0") == BOX_CFG_OK);
     assert(box_cfg_set(&cfg, "beep", "2") == BOX_CFG_BAD_VALUE);
+    assert(box_cfg_set(&cfg, "ble", "0") == BOX_CFG_OK);
+    assert(box_cfg_set(&cfg, "ble", "2") == BOX_CFG_BAD_VALUE);
     assert(box_cfg_set(&cfg, "page_near", "1") == BOX_CFG_OK);
     assert(box_cfg_set(&cfg, "page_near", "2") == BOX_CFG_BAD_VALUE);
 }
@@ -130,18 +134,18 @@ static void test_persistence(void) {
     box_cfg_defaults(&cfg);
     assert(box_cfg_set(&cfg, "bright", "55") == BOX_CFG_OK);
     assert(box_cfg_set(&cfg, "name", "户外屏") == BOX_CFG_OK);
-    assert(box_cfg_save_all(&cfg, &backend) == 11);
-    assert(store.count == 11);
+    assert(box_cfg_save_all(&cfg, &backend) == 12);
+    assert(store.count == 12);
 
     box_cfg_t loaded;
-    assert(box_cfg_load(&loaded, &backend) == 11);
+    assert(box_cfg_load(&loaded, &backend) == 12);
     assert(loaded.bright == 55);
     assert(strcmp(loaded.name, "户外屏") == 0);
 
     // 存进去的坏值不能让开机崩：该键回落到默认值。
     snprintf(store.values[1], sizeof(store.values[1]), "%s", "99");  // ssid
     box_cfg_t repaired;
-    assert(box_cfg_load(&repaired, &backend) == 10);
+    assert(box_cfg_load(&repaired, &backend) == 11);
     assert(repaired.ssid == 9);
 
     // 单键保存只写这一项。

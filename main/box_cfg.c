@@ -38,6 +38,7 @@ static const cfg_key_t KEYS[] = {
     {"beep_vol", CFG_T_U8, offsetof(box_cfg_t, beep_vol), 0, 0, 100},
     {"page_near", CFG_T_U8, offsetof(box_cfg_t, page_near), 0, 0, 1},
     {"page_evt", CFG_T_U8, offsetof(box_cfg_t, page_evt), 0, 0, 1},
+    {"ble", CFG_T_U8, offsetof(box_cfg_t, ble), 0, 0, 1},
 };
 
 #define KEY_COUNT (sizeof(KEYS) / sizeof(KEYS[0]))
@@ -66,6 +67,7 @@ void box_cfg_defaults(box_cfg_t *cfg) {
     cfg->beep_vol = 60;
     cfg->page_near = 1;
     cfg->page_evt = 1;
+    cfg->ble = 1;
 }
 
 size_t box_cfg_key_count(void) { return KEY_COUNT; }

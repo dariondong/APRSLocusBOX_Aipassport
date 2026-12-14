@@ -51,7 +51,7 @@ typedef struct {
 // 8 = 进入 BLE 启动（box_ble.c 里继续打 9/10/11）；若上次停在这一段，
 // 说明 BLE 初始化/启动会导致复位：本次启动先跳过 BLE，让设备能用并显示阶段号。
 #define BOOT_STAGE_BLE 8
-#define BOOT_MAGIC 0x424F5832u
+#define BOOT_MAGIC 0x424F5833u
 RTC_NOINIT_ATTR static uint32_t s_boot_stage;
 RTC_NOINIT_ATTR static uint32_t s_boot_magic;
 RTC_NOINIT_ATTR static uint32_t s_crash_streak;
@@ -230,10 +230,11 @@ static void idle_task(void *argument) {
     uint32_t last_rx_seen = 0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(300));
-        // 稳定运行 5 秒才把启动阶段标记为完成：之后任何崩溃都会在下次开机
-        // 被识别为异常启动，并显示停在第几步（含 BLE 自保护）。
+        // 稳定运行 5 秒且 BLE 已就绪/已跳过/已关闭，才把启动阶段标记为完成。
+        // BLE 失败阶段（12/13）保持不覆盖：下次开机红字显示阶段号，并触发安全模式跳过。
         if (s_boot_stage != BOOT_STAGE_DONE &&
-            now_ms() - s_boot_started_ms >= 5000u) {
+            now_ms() - s_boot_started_ms >= 5000u &&
+            (s_boot_stage < BOOT_STAGE_BLE || s_boot_stage == 11)) {
             boot_stage(BOOT_STAGE_DONE);
             s_crash_streak = 0;
         }
@@ -345,12 +346,15 @@ void app_main(void) {
     box_link_start(&s_cfg, store_ok ? &s_store : NULL, &s_state, on_cfg_changed,
                    NULL);
     if (s_ble_skipped) {
+        box_ble_mark_skipped(s_prev_boot_stage);
         ESP_LOGW(TAG, "上次停在 BLE 阶段（第 %u 步，连续 %u 次），本次跳过 BLE；"
-                      "重新上电/重启后会再试",
+                      "设置页「蓝牙」可重试",
                  (unsigned)s_prev_boot_stage, (unsigned)s_crash_streak);
-    } else {
+    } else if (s_cfg.ble) {
         boot_stage(BOOT_STAGE_BLE);
         box_ble_start();
+    } else {
+        ESP_LOGI(TAG, "BLE 已在配置中关闭（CFG ble=0）");
     }
     s_input_ready = true;
     if (xTaskCreate(battery_task, "box_batt", 4096, NULL, 2, NULL) != pdPASS) {

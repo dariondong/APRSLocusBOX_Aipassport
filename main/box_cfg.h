@@ -28,6 +28,7 @@ typedef struct {
     uint8_t beep_vol;             // 提示音音量 0..100
     uint8_t page_near;            // 显示「附近」页 0/1
     uint8_t page_evt;             // 显示「事件」页 0/1
+    uint8_t ble;                  // 蓝牙（BLE 串口）0/1；默认开
 } box_cfg_t;
 
 typedef enum {

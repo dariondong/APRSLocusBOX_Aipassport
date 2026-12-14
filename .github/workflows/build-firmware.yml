@@ -40,9 +40,7 @@ jobs:
             -e IDF_CCACHE_ENABLE=1
           # tee 到 workspace 内的文件：失败时由下一步当 artifact 上传，
           # 这样排障不依赖被网络挡住的 Actions 原始日志。
-          command: >-
-            bash -o pipefail -c './tools/validate.sh --firmware 2>&1
-            | tee ./build-failure.log'
+          command: ./tools/ci-build-firmware.sh
 
       - name: Upload build log on failure
         if: failure()
@@ -89,9 +87,7 @@ jobs:
           extra_docker_args: >-
             -e CCACHE_DIR=/app/${{ github.repository }}/.ccache
             -e IDF_CCACHE_ENABLE=1
-          command: >-
-            bash -o pipefail -c './tools/validate.sh --firmware-en 2>&1
-            | tee ./build-failure-en.log'
+          command: ./tools/ci-build-firmware-en.sh
 
       - name: Upload English build log on failure
         if: failure()

@@ -131,17 +131,18 @@ static void test_cfg_readback(void) {
     fixture_t f;
     fixture_init(&f);
     feed(&f, "CFG\n");
-    assert(f.cap.count == 11);
+    assert(f.cap.count == 12);
     assert(strcmp(f.cap.lines[0], "CFG call=BG7LZQ") == 0);
     assert(strcmp(f.cap.lines[1], "CFG ssid=9") == 0);
     assert(strcmp(f.cap.lines[10], "CFG page_evt=1") == 0);
-    assert(count_prefix(&f.cap, "CFG ") == 11);
+    assert(strcmp(f.cap.lines[11], "CFG ble=1") == 0);
+    assert(count_prefix(&f.cap, "CFG ") == 12);
     assert(box_state_event_at(&f.state, 0) != NULL);
 
     // CRLF、空行、大小写：手机端固定发 `CFG\n`，但这些都不该打破回读。
     fixture_init(&f);
     feed(&f, "\r\ncfg\r\n\r\nCFG?\r\n");
-    assert(f.cap.count == 22);
+    assert(f.cap.count == 24);
 }
 
 static void test_cfg_set(void) {
@@ -352,7 +353,7 @@ static void test_framing(void) {
     feed(&f, "CF");
     assert(f.cap.count == 0);
     feed(&f, "G\n");
-    assert(f.cap.count == 11);
+    assert(f.cap.count == 12);
 
     // 超长行整行丢弃，不能把前半段当命令执行。
     f.cap.count = 0;
@@ -365,7 +366,7 @@ static void test_framing(void) {
     assert(f.proto.dropped_long == 1);
     // 丢弃后必须能重新同步。
     feed(&f, "CFG\n");
-    assert(f.cap.count == 11);
+    assert(f.cap.count == 12);
 
     // SAY 文本里的 \r 也能断行（协议：\n 或 \r 都断行）。
     f.cap.count = 0;

@@ -15,6 +15,7 @@
 #include "bsp_button.h"
 #include "bsp_display.h"
 #include "bsp_pins.h"
+#include "box_ble.h"
 #include "box_text.h"
 #include "box_theme.h"
 #include "box_ui_strings.h"
@@ -35,6 +36,7 @@ enum {
     SET_BEEP_VOL,
     SET_PAGE_NEAR,
     SET_PAGE_EVT,
+    SET_BLE,
     SET_RESET,
     SET_ABOUT,
     SET_ITEM_COUNT,
@@ -58,14 +60,6 @@ static int s_set_off;
 static int s_battery_soc = -1;
 static int s_heap_kb = -1;
 
-// 按住 UP/DOWN 连续滚动（长按不再翻页/返回）
-#define HOLD_REPEAT_DELAY_MS 420u
-#define HOLD_REPEAT_PERIOD_MS 110u
-static int s_held_btn = -1;
-static uint32_t s_hold_started;
-static uint32_t s_hold_last;
-static void hold_repeat_cb(lv_timer_t *timer);
-
 // 位置页：手机喂入位置（POS）的最新时刻，按 LVGL tick 记，避免和 esp_timer 时基混用。
 static uint32_t s_pos_lv_seen_ms;
 static uint32_t s_pos_lv_at;
@@ -73,7 +67,6 @@ static uint32_t s_pos_lv_at;
 // 按键自判定：按下/松开时间、是否已进入长按或按住重复
 static int s_pressed_btn = -1;
 static uint32_t s_press_at;
-static bool s_hold_repeated;
 static bool s_long_fired;
 
 // 雷达罗盘页
@@ -291,10 +284,11 @@ static void build_chrome(void) {
 
     bt_hline(s_main_scr, BT_MARGIN, BT_FOOTER_LINE_Y, BODY_W, BT_LINE);
     s_hint = label_new(s_main_scr, &box_font_12, BT_MUTED, "");
-    lv_obj_set_pos(s_hint, BT_MARGIN, BT_FOOTER_Y);
-    lv_obj_set_width(s_hint, BODY_W);
+    // 提示行放宽到 232px（x=4..236）：中英文“长按 ↑↓ 翻页”都能放下一行。
+    lv_obj_set_pos(s_hint, 4, BT_FOOTER_Y);
+    lv_obj_set_width(s_hint, 232);
     lv_obj_set_style_text_align(s_hint, LV_TEXT_ALIGN_CENTER, 0);
-    label_dot(s_hint, BODY_W);
+    label_dot(s_hint, 232);
 }
 
 // ─── 仪表页 ───
@@ -989,8 +983,8 @@ static void refresh_evt(void) {
 static const box_str_id_t SET_LABELS[SET_ITEM_COUNT] = {
     BOX_STR_SET_BRIGHT,    BOX_STR_SET_DIM,       BOX_STR_SET_DIM_PCT,
     BOX_STR_SET_SLEEP,     BOX_STR_SET_BEEP,      BOX_STR_SET_BEEP_VOL,
-    BOX_STR_SET_PAGE_NEAR, BOX_STR_SET_PAGE_EVT,  BOX_STR_SET_RESET,
-    BOX_STR_ABOUT,
+    BOX_STR_SET_PAGE_NEAR, BOX_STR_SET_PAGE_EVT,  BOX_STR_SET_BLE,
+    BOX_STR_SET_RESET,     BOX_STR_ABOUT,
 };
 
 static void build_set(void) {
@@ -1033,6 +1027,34 @@ static void setting_text(int item, char *out, size_t out_size) {
         case SET_PAGE_EVT:
             snprintf(out, out_size, "%s",
                      box_str(s_cfg->page_evt ? BOX_STR_SET_ON : BOX_STR_SET_OFF));
+            break;
+        case SET_BLE:
+            if (!s_cfg->ble) {
+                snprintf(out, out_size, "%s", box_str(BOX_STR_SET_OFF));
+                break;
+            }
+            switch (box_ble_state()) {
+                case BOX_BLE_STARTING:
+                    snprintf(out, out_size, "%s", box_str(BOX_STR_BLE_STARTING));
+                    break;
+                case BOX_BLE_ADVERTISING:
+                    snprintf(out, out_size, "%s", box_str(BOX_STR_BLE_WAIT));
+                    break;
+                case BOX_BLE_CONNECTED:
+                    snprintf(out, out_size, "%s", box_str(BOX_STR_BLE_CONNECTED));
+                    break;
+                case BOX_BLE_FAILED:
+                    format_uint(out, out_size, box_str(BOX_STR_BLE_FAIL_FMT),
+                                (unsigned)box_ble_fail_stage());
+                    break;
+                case BOX_BLE_SKIPPED:
+                    format_uint(out, out_size, box_str(BOX_STR_BLE_SKIP_FMT),
+                                (unsigned)box_ble_fail_stage());
+                    break;
+                default:
+                    snprintf(out, out_size, "%s", box_str(BOX_STR_SET_ON));
+                    break;
+            }
             break;
         case SET_RESET:
             snprintf(out, out_size, "%s",
@@ -1389,6 +1411,19 @@ static void adjust_setting(void) {
         case SET_PAGE_EVT:
             s_cfg->page_evt = (uint8_t)!s_cfg->page_evt;
             break;
+        case SET_BLE: {
+            const box_ble_state_t st = box_ble_state();
+            if (!s_cfg->ble) {
+                s_cfg->ble = 1;
+                box_ble_start();  // 打开并启动
+            } else if (st == BOX_BLE_FAILED || st == BOX_BLE_SKIPPED) {
+                box_ble_start();  // 重新尝试（失败/上次被跳过）
+            } else {
+                s_cfg->ble = 0;
+                box_ble_set_enabled(false);  // 停止广播并断开
+            }
+            break;
+        }
         case SET_RESET:
             if (!s_reset_confirm) {
                 s_reset_confirm = true;
@@ -1448,6 +1483,17 @@ static void tick_cb(lv_timer_t *timer) {
     if (s_snap.version != s_rendered_version) {
         s_rendered_version = s_snap.version;
         refresh_page(s_page);
+    }
+    // 蓝牙状态是异步变化的（启动/广播/连接/失败），设置页打开时每 350ms 刷新该项。
+    if (s_page == PAGE_SET && s_overlay == NULL) {
+        char ble_text[48];
+        setting_text(SET_BLE, ble_text, sizeof(ble_text));
+        for (int i = 0; i < SET_ROWS; i++) {
+            if (s_set_off + i == SET_BLE) {
+                label_set(s_set_value[i], ble_text);
+                break;
+            }
+        }
     }
 }
 
@@ -1542,7 +1588,6 @@ void box_ui_start(box_cfg_t *cfg, box_state_t *state,
 
     set_page(PAGE_DASH);
     lv_timer_create(tick_cb, 350, NULL);
-    lv_timer_create(hold_repeat_cb, 70, NULL);
     lv_timer_create(radar_tick_cb, 90, NULL);
 }
 
@@ -1579,7 +1624,7 @@ void box_ui_set_heap_kb(int heap_kb) {
 
 static lv_obj_t *overlay_open(void) { return s_overlay; }
 
-// 上下键在列表页上的"移动一格"（短按与按住重复共用）。
+// 短按上下键在列表页上的"移动一格"。
 static void move_selection(bool up) {
     switch (s_page) {
         case PAGE_NEAR:
@@ -1617,17 +1662,18 @@ static void move_selection(bool up) {
             refresh_set();
             break;
         default:
-            // 仪表 / 位置页没有列表：按住上下键不翻页。
+            // 仪表 / 位置页没有列表：短按上下键无动作（长按翻页）。
             break;
     }
 }
 
 // 短按语义：
-//   短按 ↑/↓ ：列表页先在当前页内移动选中项/滚动；到达列表两端后再按同一方向 → 上一页/下一页。
-//               仪表/位置页直接上一页/下一页。这样雷达页的 ↑↓ 仍是切换信标呼号（OK=详情），
-//               也不会被困在某一页。空列表（无友台/无事件）直接翻页。
+//   短按 ↑/↓ ：列表页在页内移动选中项/滚动（雷达=切换信标、附近=切换台站、事件=滚动、
+//               设置=选项）；仪表/位置页无动作。
 //   短按 OK  ：台站详情（雷达/附近）、调整设置（设置）；其余页无动作。
 //   长按 OK  ：关闭浮层 / 回到仪表页。
+//   长按 ↑/↓ ：上一页 / 下一页（任何页面；浮层/留言打开时不响应）。
+// 按键由 PRESS/RELEASE 自行判定单击（松手即响应），长按由组件的 LONG 事件触发。
 static void click_action(int btn) {
     const bool up = btn == BSP_BTN_UP;
     const bool down = btn == BSP_BTN_DOWN;
@@ -1642,67 +1688,18 @@ static void click_action(int btn) {
         return;
     }
     if (!up && !down) return;
-
-    switch (s_page) {
-        case PAGE_NEAR:
-        case PAGE_RADAR: {
-            const bool at_edge =
-                up ? (s_near_sel <= 0) : (s_near_sel + 1 >= s_snap.near_count);
-            if (s_snap.near_count <= 0 || at_edge) {
-                page_switch(up ? -1 : 1);
-            } else {
-                move_selection(up);
-            }
-            return;
-        }
-        case PAGE_EVT: {
-            const int max_off =
-                s_snap.evt_count > EVT_ROWS ? s_snap.evt_count - EVT_ROWS : 0;
-            const bool at_edge = up ? (s_evt_off <= 0) : (s_evt_off >= max_off);
-            if (at_edge) {
-                page_switch(up ? -1 : 1);
-            } else {
-                move_selection(up);
-            }
-            return;
-        }
-        case PAGE_SET: {
-            const bool at_edge =
-                up ? (s_set_sel <= 0) : (s_set_sel + 1 >= SET_ITEM_COUNT);
-            if (at_edge) {
-                page_switch(up ? -1 : 1);
-            } else {
-                move_selection(up);
-            }
-            return;
-        }
-        default:
-            page_switch(up ? -1 : 1);
-            return;
+    if (s_page == PAGE_NEAR || s_page == PAGE_RADAR || s_page == PAGE_EVT ||
+        s_page == PAGE_SET) {
+        move_selection(up);
     }
+    // 台站页短按 ↑ 到第一个信标时再按 ↑ 只夹在第一个（不翻页）；空列表短按也无效。
 }
 
-static void hold_repeat_cb(lv_timer_t *timer) {
-    (void)timer;
-    if (s_held_btn < 0) return;
-    if (s_say_visible || s_overlay != NULL) {
-        s_held_btn = -1;
-        return;
-    }
-    const uint32_t now = lv_tick_get();
-    if (now - s_hold_started < HOLD_REPEAT_DELAY_MS) return;
-    if (now - s_hold_last < HOLD_REPEAT_PERIOD_MS) return;
-    s_hold_last = now;
-    s_hold_repeated = true;
-    move_selection(s_held_btn == BSP_BTN_UP);
-}
-
-// 三键定义（自己按 PRESS/RELEASE 判定，不依赖组件的 SINGLE_CLICK/DOUBLE_CLICK）：
-//   短按 ↑/↓ ：列表页移动选中项/滚动，到两端后翻页；仪表/位置页直接翻页
-//   按住 ↑/↓ ：列表页连续移动/滚动（到达两端即停，不会连续翻页）
-//   短按 OK  ：台站详情 / 调整设置
+// 三键定义（自己按 PRESS/RELEASE 判定单击，不依赖组件的 SINGLE_CLICK/DOUBLE_CLICK）：
+//   短按 ↑/↓ ：列表页移动选中项/滚动（雷达切信标、附近切台站、事件滚动、设置选项）
+//   短按 OK  ：台站详情 / 调整设置 / 蓝牙开关
 //   长按 OK  ：关闭浮层 / 回到仪表页
-// 这样单击在松手瞬间生效，快速连按也不会被组件合成 DOUBLE_CLICK 后丢掉。
+//   长按 ↑/↓ ：上一页 / 下一页（不占用短按，不会和信标/设置菜单冲突）
 void box_ui_handle_key(int btn, int event) {
     if (s_main_scr == NULL) return;
 
@@ -1712,7 +1709,6 @@ void box_ui_handle_key(int btn, int event) {
             event == BSP_BTN_DOUBLE || event == BSP_BTN_LONG) {
             hide_say();
             s_pressed_btn = -1;
-            s_held_btn = -1;
         }
         return;
     }
@@ -1720,40 +1716,32 @@ void box_ui_handle_key(int btn, int event) {
     if (event == BSP_BTN_PRESS) {
         s_pressed_btn = btn;
         s_press_at = lv_tick_get();
-        s_hold_repeated = false;
         s_long_fired = false;
-        if (s_overlay == NULL && (btn == BSP_BTN_UP || btn == BSP_BTN_DOWN)) {
-            s_held_btn = btn;
-            s_hold_started = s_press_at;
-            s_hold_last = s_press_at;
-        }
         return;
     }
     if (event == BSP_BTN_LONG) {
+        if (s_overlay != NULL) {
+            if (btn == BSP_BTN_OK) {
+                s_long_fired = true;
+                close_overlay();
+            }
+            return;
+        }
         if (btn == BSP_BTN_OK) {
             s_long_fired = true;
-            if (s_overlay != NULL) {
-                close_overlay();
-            } else {
-                set_page(PAGE_DASH);
-            }
+            set_page(PAGE_DASH);
+        } else if (btn == BSP_BTN_UP || btn == BSP_BTN_DOWN) {
+            s_long_fired = true;
+            page_switch(btn == BSP_BTN_UP ? -1 : 1);
         }
         return;
     }
     if (event == BSP_BTN_RELEASE) {
-        s_held_btn = -1;
         if (s_pressed_btn != btn) return;
         s_pressed_btn = -1;
         const uint32_t held = lv_tick_get() - s_press_at;
-        // 已经按住重复 / 长按已触发 / 达到长按门限：松手不算一次单击。
-        if (s_hold_repeated || s_long_fired || held >= BSP_BTN_LONG_PRESS_MS) {
-            return;
-        }
-        // 进入按住态后才松手（还没重复到一拍）：也不回退成单击。
-        if ((btn == BSP_BTN_UP || btn == BSP_BTN_DOWN) &&
-            held >= HOLD_REPEAT_DELAY_MS) {
-            return;
-        }
+        // 长按已触发 / 达到长按门限：松手不算一次单击。
+        if (s_long_fired || held >= BSP_BTN_LONG_PRESS_MS) return;
         if (s_overlay != NULL) {
             if (btn == BSP_BTN_OK) close_overlay();
             return;
@@ -1761,6 +1749,4 @@ void box_ui_handle_key(int btn, int event) {
         click_action(btn);
         return;
     }
-    // 组件的 SINGLE_CLICK / DOUBLE_CLICK 不再使用：单击已由 PRESS/RELEASE 判定，
-    // 这样没有 180ms 延迟，快速连按也不会变成 DOUBLE_CLICK 被吞掉。
 }

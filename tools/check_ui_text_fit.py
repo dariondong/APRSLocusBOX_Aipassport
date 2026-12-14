@@ -92,6 +92,8 @@ SAMPLES = {
     "BOX_STR_UPTIME_M_FMT": "59",
     "BOX_STR_UPTIME_S_FMT": "59",
     "BOX_STR_EV_NEAR_UPDATE": "8",
+    "BOX_STR_BLE_FAIL_FMT": "13",
+    "BOX_STR_BLE_SKIP_FMT": "13",
 }
 
 
@@ -153,11 +155,12 @@ RULES: list[tuple[int, int, list[str]]] = [
     # Settings labels/values.
     (16, 168, ["BOX_STR_SET_BRIGHT", "BOX_STR_SET_DIM", "BOX_STR_SET_DIM_PCT",
                "BOX_STR_SET_SLEEP", "BOX_STR_SET_BEEP", "BOX_STR_SET_BEEP_VOL",
-               "BOX_STR_SET_PAGE_NEAR", "BOX_STR_SET_PAGE_EVT", "BOX_STR_SET_RESET",
-               "BOX_STR_ABOUT"]),
+               "BOX_STR_SET_PAGE_NEAR", "BOX_STR_SET_PAGE_EVT", "BOX_STR_SET_BLE",
+               "BOX_STR_SET_RESET", "BOX_STR_ABOUT"]),
     (12, 100, ["BOX_STR_SET_RESET_CONFIRM", "BOX_STR_SET_RESET_DONE", "BOX_STR_SET_ON",
                "BOX_STR_SET_OFF", "BOX_STR_SET_NEVER", "BOX_STR_SET_SEC_FMT",
-               "BOX_STR_SET_MIN_FMT"]),
+               "BOX_STR_SET_MIN_FMT", "BOX_STR_BLE_STARTING", "BOX_STR_BLE_WAIT",
+               "BOX_STR_BLE_CONNECTED", "BOX_STR_BLE_FAIL_FMT", "BOX_STR_BLE_SKIP_FMT"]),
     # About overlay.
     (20, 140, ["BOX_STR_ABOUT"]),
     (12, 60, ["BOX_STR_ABOUT_FW", "BOX_STR_ABOUT_MODEL", "BOX_STR_ABOUT_UPTIME",
@@ -166,8 +169,8 @@ RULES: list[tuple[int, int, list[str]]] = [
     (16, 126, ["BOX_STR_ABOUT_USB_ON", "BOX_STR_ABOUT_USB_OFF", "BOX_STR_ABOUT_MODEL_NAME",
                "BOX_STR_ABOUT_PROTO_NAME", "BOX_STR_UPTIME_HM_FMT", "BOX_STR_UPTIME_M_FMT",
                "BOX_STR_UPTIME_S_FMT"]),
-    # Bottom hint line (width 208, centered).
-    (12, 204, ["BOX_STR_HINT_DASH", "BOX_STR_HINT_POS", "BOX_STR_HINT_RADAR",
+    # Bottom hint line (width 232, centered).
+    (12, 228, ["BOX_STR_HINT_DASH", "BOX_STR_HINT_POS", "BOX_STR_HINT_RADAR",
                "BOX_STR_HINT_NEAR", "BOX_STR_HINT_EMPTY_PAGE", "BOX_STR_HINT_NEAR_EMPTY",
                "BOX_STR_HINT_EVT", "BOX_STR_HINT_SET", "BOX_STR_HINT_DETAIL",
                "BOX_STR_HINT_SAY"]),

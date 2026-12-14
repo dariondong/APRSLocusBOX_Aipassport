@@ -2,10 +2,10 @@
 // NimBLE 外设：Nordic UART Service 串口 + 行协议收发。
 //
 // 线程模型：
-//   * NimBLE host 任务：GAP/GATT 回调、以及通过默认事件队列调度的 TX 通知；
+//   * NimBLE host 任务：GAP/GATT 回调、TX 通知与开关控制（都经默认事件队列调度）；
 //   * box_ble 任务：从 RX 队列取字节喂 box_link_ble_rx()，并处理连接/断开事件；
 //   * box_link 的协议互斥锁保证 USB 与 BLE 不会同时改协议状态。
-// 通知只在 host 任务里发（ble_npl_eventq_put 调度），不跨任务直接调 NimBLE。
+// 初始化放在独立任务里，并支持在设置页关闭/重试（失败会记录阶段号，开机页/设置页可见）。
 #include "box_ble.h"
 
 #include <string.h>
@@ -39,6 +39,7 @@ static const char *TAG = "box_ble";
 #define BOX_BLE_RX_MAX 200
 #define BOX_BLE_TX_BUF 2048
 #define BOX_BLE_RX_QUEUE_DEPTH 6
+#define BLE_ERR_REMOTE_USER_TERM 0x13
 
 // Nordic UART Service UUID（little-endian 字节序）
 static const ble_uuid128_t s_svc_uuid = BLE_UUID128_INIT(
@@ -70,6 +71,17 @@ static volatile bool s_pending_connect;
 static volatile bool s_pending_disconnect;
 static uint8_t s_addr_type;
 
+// 状态机：设置页/开机页据此显示"启动中/等待连接/已连接/失败 N/已跳过 N"。
+static volatile int s_state = BOX_BLE_OFF;
+static volatile uint32_t s_fail_stage;
+static volatile bool s_want_enabled = true;
+static volatile bool s_synced;
+static bool s_init_spawned;
+static bool s_worker_started;
+static bool s_nimble_inited;
+static bool s_gatt_done;
+static bool s_host_started;
+
 // TX：环形缓冲 + 一次性调度到 NimBLE host 任务。
 static uint8_t s_tx_buf[BOX_BLE_TX_BUF];
 static size_t s_tx_head;
@@ -77,10 +89,14 @@ static size_t s_tx_tail;
 static bool s_tx_event_queued;
 static portMUX_TYPE s_tx_mux = portMUX_INITIALIZER_UNLOCKED;
 static struct ble_npl_event s_tx_event;
+// 运行时开关/重试控制，也在 NimBLE host 任务里执行。
+static struct ble_npl_event s_ctrl_event;
 
+static int advertise(void);
 static int gap_event(struct ble_gap_event *event, void *arg);
 static void tx_event_cb(struct ble_npl_event *event);
 static void tx_schedule(void);
+static void ctrl_event_cb(struct ble_npl_event *event);
 
 static uint16_t tx_chunk_size(void) {
     uint16_t mtu = s_att_mtu;
@@ -140,7 +156,6 @@ void box_ble_send_line(const char *line) {
     if (line == NULL) return;
     size_t length = strlen(line);
     if (length > 160) length = 160;
-    bool need_put = false;
     taskENTER_CRITICAL(&s_tx_mux);
     for (size_t i = 0; i < length; i++) {
         const size_t next = (s_tx_head + 1) % BOX_BLE_TX_BUF;
@@ -155,10 +170,8 @@ void box_ble_send_line(const char *line) {
     }
     if (!s_tx_event_queued) {
         s_tx_event_queued = true;
-        need_put = true;
     }
     taskEXIT_CRITICAL(&s_tx_mux);
-    (void)need_put;
     tx_schedule();
 }
 
@@ -206,6 +219,13 @@ static const struct ble_gatt_svc_def s_svcs[] = {
     {0},
 };
 
+static void ble_fail(uint32_t stage) {
+    s_fail_stage = stage;
+    s_state = BOX_BLE_FAILED;
+    box_diag_stage(stage);
+    ESP_LOGE(TAG, "BLE 不可用（阶段 %u），可在设置页“蓝牙”重试", (unsigned)stage);
+}
+
 static int advertise(void) {
     struct ble_hs_adv_fields fields = {0};
     fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
@@ -215,6 +235,7 @@ static int advertise(void) {
     int rc = ble_gap_adv_set_fields(&fields);
     if (rc != 0) {
         ESP_LOGE(TAG, "广播字段设置失败: %d", rc);
+        ble_fail(12);
         return rc;
     }
     // 服务 UUID 放扫描响应，给手机端过滤/识别用（广播数据只有 31 字节，放不下）。
@@ -231,8 +252,34 @@ static int advertise(void) {
     params.itvl_max = BLE_GAP_INITIAL_CONN_ITVL_MAX;
     rc = ble_gap_adv_start(s_addr_type, NULL, BLE_HS_FOREVER, &params, gap_event,
                            NULL);
-    if (rc != 0) ESP_LOGW(TAG, "开始广播失败: %d", rc);
-    return rc;
+    if (rc != 0) {
+        ESP_LOGW(TAG, "开始广播失败: %d", rc);
+        ble_fail(12);
+        return rc;
+    }
+    s_state = BOX_BLE_ADVERTISING;
+    box_diag_stage(11);  // 11 = BLE 已开始广播
+    return 0;
+}
+
+static void ctrl_event_cb(struct ble_npl_event *event) {
+    (void)event;
+    if (!s_synced) return;
+    if (!s_want_enabled) {
+        if (ble_gap_adv_active()) (void)ble_gap_adv_stop();
+        if (s_connected && s_conn_handle != BLE_HS_CONN_HANDLE_NONE) {
+            (void)ble_gap_terminate(s_conn_handle, BLE_ERR_REMOTE_USER_TERM);
+        }
+        if (!s_connected) s_state = BOX_BLE_OFF;
+        return;
+    }
+    if (s_state == BOX_BLE_FAILED || s_state == BOX_BLE_SKIPPED ||
+        s_state == BOX_BLE_OFF) {
+        s_state = BOX_BLE_STARTING;
+    }
+    if (!s_connected && !ble_gap_adv_active()) {
+        (void)advertise();
+    }
 }
 
 static int gap_event(struct ble_gap_event *event, void *arg) {
@@ -245,10 +292,11 @@ static int gap_event(struct ble_gap_event *event, void *arg) {
                 s_notify_enabled = false;
                 s_att_mtu = 23;
                 s_pending_connect = true;
+                s_state = BOX_BLE_CONNECTED;
                 ESP_LOGI(TAG, "已连接 conn=%u", (unsigned)s_conn_handle);
             } else {
                 ESP_LOGW(TAG, "连接失败 status=%d", event->connect.status);
-                (void)advertise();
+                if (s_want_enabled) (void)advertise();
             }
             return 0;
         case BLE_GAP_EVENT_DISCONNECT:
@@ -257,10 +305,14 @@ static int gap_event(struct ble_gap_event *event, void *arg) {
             s_notify_enabled = false;
             s_pending_disconnect = true;
             ESP_LOGI(TAG, "已断开 reason=0x%x", event->disconnect.reason);
-            (void)advertise();
+            if (s_want_enabled) {
+                (void)advertise();
+            } else {
+                s_state = BOX_BLE_OFF;
+            }
             return 0;
         case BLE_GAP_EVENT_ADV_COMPLETE:
-            (void)advertise();
+            if (s_want_enabled) (void)advertise();
             return 0;
         case BLE_GAP_EVENT_SUBSCRIBE:
             if (event->subscribe.attr_handle == s_tx_handle) {
@@ -280,20 +332,22 @@ static int gap_event(struct ble_gap_event *event, void *arg) {
 }
 
 static void on_sync(void) {
-    // 只做轻量的地址/广播设置；GATT 服务注册放在 host 任务启动之前
-    // （与 ESP-IDF NimBLE 示例一致），避免 host 任务栈里做重活。
+    s_synced = true;
     int rc = ble_hs_util_ensure_addr(0);
     if (rc == 0) rc = ble_hs_id_infer_auto(0, &s_addr_type);
-    if (rc == 0) rc = ble_att_set_preferred_mtu(BOX_BLE_ATT_MTU);
-    if (rc == 0) rc = ble_svc_gap_device_name_set(BOX_BLE_NAME);
-    if (rc == 0) rc = advertise();
     if (rc != 0) {
-        ESP_LOGE(TAG, "NimBLE 同步失败: %d", rc);
-        box_diag_stage(12);  // 12 = 已同步但广播/地址设置失败
+        ESP_LOGE(TAG, "NimBLE 地址设置失败: %d", rc);
+        ble_fail(12);
         return;
     }
-    box_diag_stage(11);  // 11 = BLE 已开始广播
-    ESP_LOGI(TAG, "BLE 外设已启动，广播名 %s", BOX_BLE_NAME);
+    if (!s_want_enabled) {
+        s_state = BOX_BLE_OFF;
+        box_diag_stage(11);
+        return;
+    }
+    if (advertise() == 0) {
+        ESP_LOGI(TAG, "BLE 已就绪，广播名 %s", BOX_BLE_NAME);
+    }
 }
 
 static void on_reset(int reason) {
@@ -331,62 +385,129 @@ bool box_ble_connected(void) {
     return s_connected && s_notify_enabled;
 }
 
+box_ble_state_t box_ble_state(void) { return (box_ble_state_t)s_state; }
+uint32_t box_ble_fail_stage(void) { return s_fail_stage; }
+
+void box_ble_mark_skipped(uint32_t stage) {
+    s_fail_stage = stage;
+    s_state = BOX_BLE_SKIPPED;
+    ESP_LOGW(TAG, "BLE 因上次启动停在第 %u 步而被跳过", (unsigned)stage);
+}
+
 // BLE 初始化放在独立任务（栈 6144）里、延迟一点开始：不占 app_main 栈，
-// 也便于用启动阶段号（9/10/11）定位 BLE 初始化各步。
+// 也便于用启动阶段号（9/10/11/12/13）定位初始化各步；失败后可由设置页重试。
 static void ble_init_task(void *argument) {
     (void)argument;
     vTaskDelay(pdMS_TO_TICKS(400));
 
-    s_rx_queue = xQueueCreate(BOX_BLE_RX_QUEUE_DEPTH, sizeof(ble_rx_msg_t));
-    if (s_rx_queue == NULL) {
-        ESP_LOGE(TAG, "BLE RX 队列创建失败");
-        vTaskDelete(NULL);
-        return;
+    if (!s_worker_started) {
+        s_rx_queue = xQueueCreate(BOX_BLE_RX_QUEUE_DEPTH, sizeof(ble_rx_msg_t));
+        if (s_rx_queue == NULL) {
+            ESP_LOGE(TAG, "BLE RX 队列创建失败");
+            ble_fail(13);
+            s_init_spawned = false;
+            vTaskDelete(NULL);
+            return;
+        }
+        if (xTaskCreate(worker_task, "box_ble", 6144, NULL, 3, &s_worker_task) !=
+            pdPASS) {
+            ESP_LOGE(TAG, "BLE 任务创建失败");
+            vQueueDelete(s_rx_queue);
+            s_rx_queue = NULL;
+            ble_fail(13);
+            s_init_spawned = false;
+            vTaskDelete(NULL);
+            return;
+        }
+        s_worker_started = true;
+        ble_npl_event_init(&s_tx_event, tx_event_cb, NULL);
+        ble_npl_event_init(&s_ctrl_event, ctrl_event_cb, NULL);
     }
-    if (xTaskCreate(worker_task, "box_ble", 6144, NULL, 3, &s_worker_task) !=
-        pdPASS) {
-        ESP_LOGE(TAG, "BLE 任务创建失败");
-        vQueueDelete(s_rx_queue);
-        s_rx_queue = NULL;
-        vTaskDelete(NULL);
-        return;
-    }
-    ble_npl_event_init(&s_tx_event, tx_event_cb, NULL);
 
-    box_diag_stage(9);
-    const esp_err_t err = nimble_port_init();
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "NimBLE 初始化失败：%s", esp_err_to_name(err));
-        vTaskDelete(NULL);
-        return;
+    if (!s_nimble_inited) {
+        box_diag_stage(9);
+        const esp_err_t err = nimble_port_init();
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "NimBLE 初始化失败：%s", esp_err_to_name(err));
+            ble_fail(13);
+            s_init_spawned = false;
+            vTaskDelete(NULL);
+            return;
+        }
+        s_nimble_inited = true;
     }
-    ble_svc_gap_init();
-    ble_svc_gatt_init();
-    int rc = ble_gatts_count_cfg(s_svcs);
-    if (rc == 0) rc = ble_gatts_add_svcs(s_svcs);
-    if (rc != 0) {
-        ESP_LOGE(TAG, "GATT 服务注册失败: %d", rc);
-        vTaskDelete(NULL);
-        return;
-    }
-    ble_hs_cfg.sync_cb = on_sync;
-    ble_hs_cfg.reset_cb = on_reset;
 
-    box_diag_stage(10);
-    if (xTaskCreatePinnedToCore(host_task, "nimble_host", NIMBLE_HS_STACK_SIZE,
-                                NULL, configMAX_PRIORITIES - 4, &s_host_task,
-                                NIMBLE_CORE) != pdPASS) {
-        ESP_LOGE(TAG, "NimBLE host 任务创建失败");
-        vTaskDelete(NULL);
-        return;
+    if (!s_gatt_done) {
+        box_diag_stage(9);
+        ble_svc_gap_init();
+        ble_svc_gatt_init();
+        int rc = ble_svc_gap_device_name_set(BOX_BLE_NAME);
+        if (rc == 0) rc = ble_att_set_preferred_mtu(BOX_BLE_ATT_MTU);
+        if (rc == 0) rc = ble_gatts_count_cfg(s_svcs);
+        if (rc == 0) rc = ble_gatts_add_svcs(s_svcs);
+        if (rc != 0) {
+            ESP_LOGE(TAG, "GATT/设备名初始化失败: %d", rc);
+            ble_fail(13);
+            s_init_spawned = false;
+            vTaskDelete(NULL);
+            return;
+        }
+        ble_hs_cfg.sync_cb = on_sync;
+        ble_hs_cfg.reset_cb = on_reset;
+        s_gatt_done = true;
     }
-    box_diag_stage(10);  // 11 由 on_sync 在广播成功后写入
+
+    if (!s_host_started) {
+        box_diag_stage(10);
+        if (xTaskCreatePinnedToCore(host_task, "nimble_host",
+                                    NIMBLE_HS_STACK_SIZE, NULL,
+                                    configMAX_PRIORITIES - 4, &s_host_task,
+                                    NIMBLE_CORE) != pdPASS) {
+            ESP_LOGE(TAG, "NimBLE host 任务创建失败");
+            ble_fail(13);
+            s_init_spawned = false;
+            vTaskDelete(NULL);
+            return;
+        }
+        s_host_started = true;
+    }
+
+    s_init_spawned = false;
+    // 重试路径：host 已在运行且已同步时，经 host 任务补一次广播/停广播动作。
+    if (s_synced && s_nimble_inited) {
+        ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &s_ctrl_event);
+    }
     vTaskDelete(NULL);
 }
 
 void box_ble_start(void) {
+    s_want_enabled = true;
+    if (s_host_started && s_nimble_inited) {
+        if (s_synced) {
+            if (!s_connected) s_state = BOX_BLE_STARTING;
+            ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &s_ctrl_event);
+        }
+        return;  // host 运行中：on_sync 或 ctrl 事件会广播
+    }
+    if (s_init_spawned) return;
+    s_init_spawned = true;
+    if (s_state != BOX_BLE_FAILED) s_state = BOX_BLE_STARTING;
     if (xTaskCreate(ble_init_task, "box_ble_init", 6144, NULL, 3, NULL) !=
         pdPASS) {
         ESP_LOGE(TAG, "BLE 初始化任务创建失败");
+        s_init_spawned = false;
+        ble_fail(13);
     }
+}
+
+void box_ble_set_enabled(bool enabled) {
+    s_want_enabled = enabled;
+    if (enabled) {
+        box_ble_start();
+        return;
+    }
+    if (s_nimble_inited && s_host_started && s_synced) {
+        ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &s_ctrl_event);
+    }
+    if (!s_connected) s_state = BOX_BLE_OFF;
 }
