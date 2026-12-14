@@ -351,7 +351,7 @@ static void handle_near(box_proto_t *proto, const char *rest) {
     }
     long idx = 0;
     if (!next_token(&cursor, token, sizeof(token)) || !parse_int(token, &idx)) return;
-    if (idx <= 0 || idx > total || idx > BOX_NEAR_MAX) return;
+    if (idx <= 0 || idx > total) return;
     box_station_t row;
     memset(&row, 0, sizeof(row));
     if (!next_token(&cursor, token, sizeof(token))) return;

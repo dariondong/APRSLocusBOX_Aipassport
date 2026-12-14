@@ -38,7 +38,19 @@ jobs:
           extra_docker_args: >-
             -e CCACHE_DIR=/app/${{ github.repository }}/.ccache
             -e IDF_CCACHE_ENABLE=1
-          command: ./tools/validate.sh --firmware
+          # tee 到 workspace 内的文件：失败时由下一步当 artifact 上传，
+          # 这样排障不依赖被网络挡住的 Actions 原始日志。
+          command: >-
+            bash -o pipefail -c './tools/validate.sh --firmware 2>&1
+            | tee /app/build-failure.log'
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: build-log-${{ github.run_id }}
+          path: build-failure.log
+          if-no-files-found: warn
 
       - name: Set artifact name
         id: artifact_name
