@@ -93,6 +93,7 @@ static const char *const STRINGS[BOX_STR_COUNT] = {
     [BOX_STR_ABOUT_PROTO] = "协议",
     [BOX_STR_ABOUT_USB] = "USB",
     [BOX_STR_ABOUT_BAT] = "设备电量",
+    [BOX_STR_ABOUT_LINK] = "链路",
     [BOX_STR_ABOUT_USB_ON] = "已连接",
     [BOX_STR_ABOUT_USB_OFF] = "未连接",
     [BOX_STR_ABOUT_MODEL_NAME] = "AI Passport",
@@ -113,6 +114,8 @@ static const char *const STRINGS[BOX_STR_COUNT] = {
     // 事件文案
     [BOX_STR_EV_USB_ON] = "USB 已连接",
     [BOX_STR_EV_USB_OFF] = "USB 已断开",
+    [BOX_STR_EV_BLE_ON] = "蓝牙已连接",
+    [BOX_STR_EV_BLE_OFF] = "蓝牙已断开",
     [BOX_STR_EV_BOOT] = "开机自检完成",
     [BOX_STR_EV_CFG_SET] = "配置已修改",
     [BOX_STR_EV_CFG_READ] = "配置已回读",

@@ -13,11 +13,12 @@ idf_component_register(
          "box_ui.c"
          "box_ui_strings.c"
          "box_link.c"
+         "box_ble.c"
          "box_store.c"
          "box_beep.c"
          "box_font_coverage.c"
     INCLUDE_DIRS "."
-    REQUIRES bsp esp_timer nvs_flash esp_driver_usb_serial_jtag esp_hw_support
+    REQUIRES bsp bt esp_timer nvs_flash esp_driver_usb_serial_jtag esp_hw_support
 )
 
 # 中文字形子集字体由 tools/gen_box_fonts.py 生成并入库，CI 不需要字体工具链。

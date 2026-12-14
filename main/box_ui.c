@@ -1159,10 +1159,18 @@ static void open_about(void) {
                 box_str(BOX_STR_ABOUT_MODEL_NAME), BT_TEXT);
     overlay_row(108, box_str(BOX_STR_ABOUT_PROTO),
                 box_str(BOX_STR_ABOUT_PROTO_NAME), BT_TEXT);
-    overlay_row(134, box_str(BOX_STR_ABOUT_USB),
-                box_str(s_snap.usb_connected ? BOX_STR_ABOUT_USB_ON
-                                             : BOX_STR_ABOUT_USB_OFF),
-                s_snap.usb_connected ? BT_OK : BT_MUTED);
+    const bool link_usb = s_snap.usb_connected;
+    const bool link_ble = s_snap.ble_connected;
+    const char *link_text = box_str(BOX_STR_ABOUT_USB_OFF);
+    if (link_usb && link_ble) {
+        link_text = "USB · BLE";
+    } else if (link_usb) {
+        link_text = "USB";
+    } else if (link_ble) {
+        link_text = "BLE";
+    }
+    overlay_row(134, box_str(BOX_STR_ABOUT_LINK), link_text,
+                (link_usb || link_ble) ? BT_OK : BT_MUTED);
     box_text_uptime(value, sizeof(value), lv_tick_get() / 1000u);
     overlay_row(160, box_str(BOX_STR_ABOUT_UPTIME), value, BT_TEXT);
     if (s_heap_kb >= 0) {
@@ -1403,8 +1411,9 @@ static void update_topbar(void) {
         snprintf(text, sizeof(text), "--");
     }
     label_set(s_battery, text);
-    lv_obj_set_style_bg_color(
-        s_usb_dot, lv_color_hex(s_snap.usb_connected ? BT_ACCENT : BT_DIM), 0);
+    const bool linked = s_snap.usb_connected || s_snap.ble_connected;
+    lv_obj_set_style_bg_color(s_usb_dot, lv_color_hex(linked ? BT_ACCENT : BT_DIM),
+                              0);
 }
 
 static void tick_cb(lv_timer_t *timer) {

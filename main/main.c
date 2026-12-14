@@ -15,6 +15,7 @@
 #include "bsp_i2c.h"
 #include "bsp_pins.h"
 #include "box_beep.h"
+#include "box_ble.h"
 #include "box_cfg.h"
 #include "box_link.h"
 #include "box_state.h"
@@ -310,6 +311,8 @@ void app_main(void) {
     s_last_activity_ms = now_ms();
     box_link_start(&s_cfg, store_ok ? &s_store : NULL, &s_state, on_cfg_changed,
                    NULL);
+    boot_stage(8);
+    box_ble_start();
     s_input_ready = true;
     if (xTaskCreate(battery_task, "box_batt", 4096, NULL, 2, NULL) != pdPASS) {
         ESP_LOGW(TAG, "电量任务创建失败");

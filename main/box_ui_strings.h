@@ -100,6 +100,7 @@ typedef enum {
     BOX_STR_ABOUT_PROTO,
     BOX_STR_ABOUT_USB,
     BOX_STR_ABOUT_BAT,
+    BOX_STR_ABOUT_LINK,
     BOX_STR_ABOUT_USB_ON,
     BOX_STR_ABOUT_USB_OFF,
     BOX_STR_ABOUT_MODEL_NAME,
@@ -120,6 +121,8 @@ typedef enum {
     // 事件文案（写进设备事件页）
     BOX_STR_EV_USB_ON,
     BOX_STR_EV_USB_OFF,
+    BOX_STR_EV_BLE_ON,
+    BOX_STR_EV_BLE_OFF,
     BOX_STR_EV_BOOT,
     BOX_STR_EV_CFG_SET,
     BOX_STR_EV_CFG_READ,

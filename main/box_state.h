@@ -118,6 +118,7 @@ typedef struct {
     uint32_t last_rx_ms;
 
     bool usb_connected;
+    bool ble_connected;
 } box_state_t;
 
 // 加解锁钩子：固件注入临界区；不注入时函数直接执行（主机测试）。
@@ -175,4 +176,5 @@ void box_state_note_error(box_state_t *state);
 void box_state_note_cfg_change(box_state_t *state);
 void box_state_clear_stations(box_state_t *state);
 void box_state_set_usb(box_state_t *state, bool connected);
+void box_state_set_ble(box_state_t *state, bool connected);
 void box_state_touch(box_state_t *state);

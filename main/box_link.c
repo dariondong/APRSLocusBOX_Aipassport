@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "box_beep.h"
+#include "box_ble.h"
 #include "box_proto.h"
 #include "box_ui.h"
 #include "box_ui_strings.h"
@@ -22,6 +23,7 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 static const char *TAG = "box_link";
@@ -31,6 +33,10 @@ static box_state_t *s_state;
 static void (*s_cfg_changed)(void *ctx, const char *key);
 static void *s_cfg_changed_ctx;
 static bool s_usb_connected;
+// USB 任务与 BLE 任务共用一份 box_proto：所有 feed 都在这个锁里串行执行；
+// 回行按“当前处理的是哪条通道”路由回同一条链路。
+static SemaphoreHandle_t s_proto_mutex;
+static bool s_reply_to_ble;
 
 static uint32_t now_ms(void) {
     return (uint32_t)(esp_timer_get_time() / 1000);
@@ -39,6 +45,10 @@ static uint32_t now_ms(void) {
 static void emit_line(void *ctx, const char *line) {
     (void)ctx;
     if (line == NULL) return;
+    if (s_reply_to_ble) {
+        box_ble_send_line(line);
+        return;
+    }
     // 一行一次写入（≤161 字节 < tx 缓冲 1024）：保证环形缓冲里不会出现
     // 两条协议行被掰开交错的情况。
     char out[BOX_TX_LINE_MAX + 2];
@@ -105,8 +115,12 @@ static void link_task(void *argument) {
                                                   : BOX_STR_EV_USB_OFF));
             if (connected) {
                 // 手机端会把这些行原样记进盒子日志，用来确认"对端确实是盒子"。
-                box_proto_set_now(&s_proto, now_ms());
-                box_proto_emit_boot(&s_proto);
+                if (xSemaphoreTake(s_proto_mutex, pdMS_TO_TICKS(300)) == pdTRUE) {
+                    s_reply_to_ble = false;
+                    box_proto_set_now(&s_proto, now_ms());
+                    box_proto_emit_boot(&s_proto);
+                    xSemaphoreGive(s_proto_mutex);
+                }
                 announced = true;
             } else {
                 announced = false;
@@ -120,8 +134,12 @@ static void link_task(void *argument) {
         const int received = usb_serial_jtag_read_bytes(
             buffer, sizeof(buffer), pdMS_TO_TICKS(25));
         if (received > 0) {
-            box_proto_set_now(&s_proto, now_ms());
-            box_proto_feed(&s_proto, buffer, (size_t)received);
+            if (xSemaphoreTake(s_proto_mutex, pdMS_TO_TICKS(200)) == pdTRUE) {
+                s_reply_to_ble = false;
+                box_proto_set_now(&s_proto, now_ms());
+                box_proto_feed(&s_proto, buffer, (size_t)received);
+                xSemaphoreGive(s_proto_mutex);
+            }
         } else if (received < 0) {
             // 读错误退避，别空转打满任务（会触发 TWDT，屏幕看起来在闪）。
             vTaskDelay(pdMS_TO_TICKS(200));
@@ -136,6 +154,7 @@ void box_link_start(box_cfg_t *cfg, const box_cfg_store_t *store,
     s_cfg_changed = cfg_changed;
     s_cfg_changed_ctx = ctx;
 
+    s_proto_mutex = xSemaphoreCreateMutex();
     box_proto_init(&s_proto, cfg, store, state);
     box_proto_io_t io = {
         .write = emit_line,
@@ -168,4 +187,30 @@ void box_link_start(box_cfg_t *cfg, const box_cfg_store_t *store,
     // 协议写入抢同一份缓冲。切过去之后 ESP_LOG 仍走控制台，不影响调试。
     usb_serial_jtag_vfs_use_driver();
     ESP_LOGI(TAG, "串口协议就绪（115200 8N1，行协议）");
+}
+
+// ─── BLE 串口入口 ───
+
+void box_link_ble_event(bool connected) {
+    if (s_proto_mutex == NULL) return;
+    if (xSemaphoreTake(s_proto_mutex, pdMS_TO_TICKS(400)) != pdTRUE) return;
+    s_reply_to_ble = true;
+    box_state_set_ble(s_state, connected);
+    record_event("BLE", box_str(connected ? BOX_STR_EV_BLE_ON
+                                          : BOX_STR_EV_BLE_OFF));
+    if (connected) {
+        box_proto_set_now(&s_proto, now_ms());
+        box_proto_emit_boot(&s_proto);
+    }
+    xSemaphoreGive(s_proto_mutex);
+    ESP_LOGI(TAG, "BLE %s", connected ? "已连接" : "已断开");
+}
+
+void box_link_ble_rx(const uint8_t *data, size_t size) {
+    if (s_proto_mutex == NULL) return;
+    if (xSemaphoreTake(s_proto_mutex, pdMS_TO_TICKS(200)) != pdTRUE) return;
+    s_reply_to_ble = true;
+    box_proto_set_now(&s_proto, now_ms());
+    box_proto_feed(&s_proto, data, size);
+    xSemaphoreGive(s_proto_mutex);
 }

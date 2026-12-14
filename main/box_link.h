@@ -10,3 +10,8 @@
 void box_link_start(box_cfg_t *cfg, const box_cfg_store_t *store,
                     box_state_t *state,
                     void (*cfg_changed)(void *ctx, const char *key), void *ctx);
+
+// BLE 串口（box_ble.c）的入口：收到的字节与连接状态都汇到同一套行协议里，
+// 回复按来源通道返回（USB 收到回 USB，BLE 收到回 BLE）。
+void box_link_ble_event(bool connected);
+void box_link_ble_rx(const uint8_t *data, size_t size);

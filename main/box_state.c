@@ -289,6 +289,16 @@ void box_state_set_usb(box_state_t *state, bool connected) {
     state_unlock();
 }
 
+void box_state_set_ble(box_state_t *state, bool connected) {
+    if (state == NULL) return;
+    state_lock();
+    if (state->ble_connected != connected) {
+        state->ble_connected = connected;
+        touch_locked(state);
+    }
+    state_unlock();
+}
+
 void box_state_touch(box_state_t *state) {
     if (state == NULL) return;
     state_lock();
