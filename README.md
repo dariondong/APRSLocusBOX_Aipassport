@@ -122,14 +122,14 @@ tests/test_box_*.c       协议 / 配置 / 状态 / UTF-8 / 字体覆盖的主�
 ```
 
 云端产物：`Build firmware` 工作流（`workflow_dispatch` 可手动触发）的 artifact 里
-`build/FoloToy-AI-Passport-full.bin`，即可从 `0x0` 烧写的合并镜像；归档目录
+`build/APRSlocusBOX-full.bin`，即可从 `0x0` 烧写的合并镜像；归档目录
 `build/firmware/<sha256>/` 另有 ELF/MAP 与 `manifest.json`。
 
 ### 刷写
 
 ```bash
 # 合并镜像从 0x0 整片写入（示例端口按实际枚举替换）
-esptool.py --chip esp32c3 -p /dev/ttyACM0 write_flash 0x0 FoloToy-AI-Passport-full.bin
+esptool.py --chip esp32c3 -p /dev/ttyACM0 write_flash 0x0 APRSlocusBOX-full.bin
 ```
 
 合并镜像在 NVS 区间是 `0xFF`，**不保证保留已有配置**：刷写后呼号、亮度等设置会回到默认值。

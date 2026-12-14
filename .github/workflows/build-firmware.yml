@@ -54,7 +54,7 @@ jobs:
 
       - name: Set artifact name
         id: artifact_name
-        run: echo "name=passport-${GITHUB_REF_NAME//\//-}" >> "$GITHUB_OUTPUT"
+        run: echo "name=aprslocusbox-${GITHUB_REF_NAME//\//-}" >> "$GITHUB_OUTPUT"
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -63,7 +63,7 @@ jobs:
           # full.bin 用于整片刷写；firmware/<sha256>/ 里是同一固件的 ELF/MAP/
           # manifest，用于核对调试符号身份（交付报告要求）。
           path: |
-            build/FoloToy-AI-Passport-full.bin
+            build/APRSlocusBOX-full.bin
             build/firmware/**
           if-no-files-found: error
 
@@ -84,5 +84,5 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           name: "${{ github.ref_name }}"
-          files: release/FoloToy-AI-Passport-full.bin
+          files: release/APRSlocusBOX-full.bin
           fail_on_unmatched_files: true

@@ -72,4 +72,4 @@ bool box_cfg_save_key(const box_cfg_t *cfg, const char *key,
 void box_cfg_full_call(const box_cfg_t *cfg, char *out, size_t out_size);
 
 // 固件版本串，写入 [boot] 与「关于」。改版本时同时改这里与 project 描述。
-#define BOX_FW_VERSION "1.0.1"
+#define BOX_FW_VERSION "1.0.2"
