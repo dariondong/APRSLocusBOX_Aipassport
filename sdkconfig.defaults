@@ -28,7 +28,7 @@ CONFIG_LV_FONT_MONTSERRAT_16=y
 CONFIG_LV_FONT_MONTSERRAT_20=y
 # 24 = 呼号 / 详情标题，48 = 仪表页"下次上报"主数字。
 CONFIG_LV_FONT_MONTSERRAT_24=y
-CONFIG_LV_FONT_MONTSERRAT_48=y
+# 48px 主数字改用生成的数字子集字体 box_font_48（约 15KB，内置 48 字号约 97KB）。
 # LVGL 分配器：默认改用系统堆的标准 malloc/realloc/free。
 # 内置 24KB 静态池在复杂圆角/蒙版绘制时会耗尽，lv_malloc 返回 NULL 后 LVGL 断言死循环，
 # 饿死 IDLE 触发 TWDT 冻屏（真机已复现：圆角蒙版表分配失败）。系统堆约 130KB 可用，

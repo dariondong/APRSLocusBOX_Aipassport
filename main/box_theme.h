@@ -28,6 +28,7 @@
 LV_FONT_DECLARE(box_font_12);
 LV_FONT_DECLARE(box_font_16);
 LV_FONT_DECLARE(box_font_20);
+LV_FONT_DECLARE(box_font_48);  // 仅数字/冒号/连字符（仪表页主倒计时）
 
 // ─── 版面 ───
 #define BT_SCREEN_W 240

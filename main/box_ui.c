@@ -23,7 +23,7 @@
 
 enum { PAGE_DASH = 0, PAGE_POS, PAGE_RADAR, PAGE_NEAR, PAGE_EVT, PAGE_SET, PAGE_COUNT };
 
-#define NEAR_ROWS 6
+#define NEAR_ROWS 5
 #define EVT_ROWS 5
 #define SET_ROWS 6
 
@@ -78,9 +78,9 @@ static bool s_hold_repeated;
 static bool s_long_fired;
 
 // 雷达罗盘页
-#define RADAR_SIZE 168
-#define RADAR_CENTER 84
-#define RADAR_RANGE_PIXELS 78
+#define RADAR_SIZE 160
+#define RADAR_CENTER 80
+#define RADAR_RANGE_PIXELS 74
 static lv_obj_t *s_radar_scope;
 static lv_obj_t *s_radar_range;
 static lv_obj_t *s_radar_count;
@@ -333,8 +333,8 @@ static void build_dash(void) {
     s_ival = label_new(page, &lv_font_montserrat_12, BT_DIM, "");
     label_right(s_ival, 120, 78, 88);
 
-    s_next = label_new(page, &lv_font_montserrat_48, BT_ACCENT, "--:--");
-    lv_obj_set_pos(s_next, -1, 94);
+    s_next = label_new(page, &box_font_48, BT_ACCENT, "--:--");
+    lv_obj_set_pos(s_next, -1, 102);
 
     bt_hline(page, 0, 148, BODY_W, BT_LINE);
 
@@ -421,13 +421,13 @@ static void refresh_dash(void) {
         lv_obj_set_pos(s_next, 0, 108);  // CJK20 在 52px 主数字槽里居中
         label_set(s_next, box_str(BOX_STR_DASH_MANUAL));
     } else if (tel_has(tel, BOX_TEL_NEXT)) {
-        bt_text(s_next, &lv_font_montserrat_48, BT_ACCENT);
-        lv_obj_set_pos(s_next, -1, 94);
+        bt_text(s_next, &box_font_48, BT_ACCENT);
+        lv_obj_set_pos(s_next, -1, 102);
         box_text_duration(text, sizeof(text), tel->next_s);
         label_set(s_next, text);
     } else {
-        bt_text(s_next, &lv_font_montserrat_48, BT_DIM);
-        lv_obj_set_pos(s_next, -1, 94);
+        bt_text(s_next, &box_font_48, BT_DIM);
+        lv_obj_set_pos(s_next, -1, 102);
         label_set(s_next, "--:--");
     }
 
@@ -622,16 +622,16 @@ static void build_radar(void) {
 
     s_radar_scope = lv_obj_create(page);
     lv_obj_remove_style_all(s_radar_scope);
-    lv_obj_set_pos(s_radar_scope, 20, 14);
+    lv_obj_set_pos(s_radar_scope, 24, 12);
     lv_obj_set_size(s_radar_scope, RADAR_SIZE, RADAR_SIZE);
     lv_obj_set_style_radius(s_radar_scope, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(s_radar_scope, lv_color_hex(0x0D0F12), 0);
     lv_obj_set_style_bg_opa(s_radar_scope, LV_OPA_COVER, 0);
     lv_obj_clear_flag(s_radar_scope, LV_OBJ_FLAG_SCROLLABLE);
 
-    radar_ring(s_radar_scope, 156, BT_LINE);
-    radar_ring(s_radar_scope, 104, BT_LINE);
-    radar_ring(s_radar_scope, 52, BT_LINE);
+    radar_ring(s_radar_scope, 148, BT_LINE);
+    radar_ring(s_radar_scope, 98, BT_LINE);
+    radar_ring(s_radar_scope, 48, BT_LINE);
 
     lv_obj_t *hline = lv_obj_create(s_radar_scope);
     lv_obj_remove_style_all(hline);
@@ -678,20 +678,21 @@ static void build_radar(void) {
 
     s_radar_empty = label_new(page, &box_font_12, BT_MUTED,
                               box_str(BOX_STR_RADAR_EMPTY));
-    lv_obj_set_pos(s_radar_empty, 20, 86);
+    lv_obj_set_pos(s_radar_empty, 24, 82);
     lv_obj_set_width(s_radar_empty, RADAR_SIZE);
     lv_obj_set_style_text_align(s_radar_empty, LV_TEXT_ALIGN_CENTER, 0);
 
     s_radar_call = label_new(page, &lv_font_montserrat_14, BT_TEXT, "");
-    lv_obj_set_pos(s_radar_call, 0, 186);
+    lv_obj_set_pos(s_radar_call, 0, 176);
     label_dot(s_radar_call, 96);
 
     s_radar_meta = label_new(page, &box_font_12, BT_MUTED, "");
-    label_right(s_radar_meta, 78, 188, 130);
+    label_right(s_radar_meta, 78, 178, 130);
     label_dot(s_radar_meta, 130);
 
-    s_radar_comment = label_new(page, &box_font_12, BT_DIM, "");
-    lv_obj_set_pos(s_radar_comment, 0, 203);
+    // 动态备注用 16px 全量字体。
+    s_radar_comment = label_new(page, &box_font_16, BT_DIM, "");
+    lv_obj_set_pos(s_radar_comment, 0, 194);
     label_dot(s_radar_comment, BODY_W);
 
     radar_update_sweep();
@@ -798,18 +799,20 @@ static void build_near(void) {
     label_right(s_near_count, 108, 0, 100);
 
     for (int i = 0; i < NEAR_ROWS; i++) {
-        const int y = 20 + i * 32;
-        s_near_bar[i] = bt_vline(page, 0, y + 5, 22, BT_ACCENT);
+        const int y = 20 + i * 36;
+        s_near_bar[i] = bt_vline(page, 0, y + 4, 28, BT_ACCENT);
         s_near_call[i] = label_new(page, &lv_font_montserrat_14, BT_TEXT, "");
         lv_obj_set_pos(s_near_call[i], 10, y);
         label_dot(s_near_call[i], 92);
-        s_near_cmt[i] = label_new(page, &box_font_12, BT_MUTED, "");
-        lv_obj_set_pos(s_near_cmt[i], 10, y + 17);
-        label_dot(s_near_cmt[i], 122);
+        // 动态备注（可能是中文）用 16px 全量字体：12px 字体只带界面用字。
+        s_near_cmt[i] = label_new(page, &box_font_16, BT_MUTED, "");
+        lv_obj_set_pos(s_near_cmt[i], 10, y + 16);
+        label_dot(s_near_cmt[i], 110);
         s_near_dist[i] = label_new(page, &lv_font_montserrat_14, BT_ACCENT, "");
         label_right(s_near_dist[i], 136, y, 72);
         s_near_meta[i] = label_new(page, &box_font_12, BT_MUTED, "");
-        label_right(s_near_meta[i], 116, y + 17, 92);
+        label_right(s_near_meta[i], 124, y + 18, 84);
+        label_dot(s_near_meta[i], 84);
     }
 
     s_near_empty = label_new(page, &box_font_16, BT_MUTED,

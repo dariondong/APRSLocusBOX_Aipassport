@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 20 px
  * Bpp: 4
- * Opts: --font /root/workspace/ai-passport/build-tools/fonts/NotoSansCJKsc-Regular.otf --size 20 --bpp 4 --format lvgl --no-compress --no-kerning --symbols  !"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~°·↑↓一上下不丢个中串事于亮今从令仪件任位修值停入关内再分列到前动协发变口台号合同向启呼命喂回固在型备复外失存守完定射小屏已度开弃录待心态恢息情意成手护报拔择按据接推提收改数整断新方无日时显暗更最有期未本机条格检次步没法注海消清滚牙状率电留知确示离秒程空站第等精累纬经网置翻自航蓝行表言计认议记设详误读调超距路达过运近返还连送选速配里重量钟链错键长闭间附雷音页频默， --lv-font-name box_font_20 --lv-include lvgl.h -o /root/workspace/ai-passport/assets/fonts/box_font_20.c
+ * Opts: --font /root/workspace/ai-passport/build-tools/fonts/NotoSansCJKsc-Regular.otf --size 20 --bpp 4 --format lvgl --no-compress --no-kerning --symbols= !"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~°·↑↓一上下不丢个中串事于亮今从令仪件任位修值停入关内再分列到前动协发变口台号合同向启呼命喂回固在型备复外失存守完定射小屏已度开弃录待心态恢息情意成手护报拔择按据接推提收改数整断新方无日时显暗更最有期未本机条格检次步没法注海消清滚牙状率电留知确示离秒程空站第等精累纬经网置翻自航蓝行表言计认议记设详误读调超距路达过运近返还连送选速配里重量钟链错键长闭间附雷音页频默， --lv-font-name box_font_20 --lv-include lvgl.h -o /root/workspace/ai-passport/assets/fonts/box_font_20.c
  ******************************************************************************/
 
 #ifdef LV_LVGL_H_INCLUDE_SIMPLE

@@ -109,7 +109,7 @@ main/box_ble.[ch]        BLE NUS 外设（NimBLE）：广播、GATT 收发、分
 main/box_store.[ch]      NVS 持久化
 main/box_beep.[ch]       ES8311 提示音（懒初始化，失败不影响主流程）
 main/main.c              启动顺序、按键队列、息屏/变暗、状态锁
-assets/fonts/            中文字形子集（12/16/20 px，4bpp）与 OFL 许可
+assets/fonts/            中文字形子集（12/16/20 px）+ 数字子集（48 px）与 OFL 许可
 tools/gen_box_fonts.py   字体与覆盖表生成脚本
 tests/test_box_*.c       协议 / 配置 / 状态 / UTF-8 / 字体覆盖的主机测试
 ```

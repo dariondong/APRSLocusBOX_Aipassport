@@ -26,4 +26,5 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "../assets/fonts/box_font_12.c"
     "../assets/fonts/box_font_16.c"
     "../assets/fonts/box_font_20.c"
+    "../assets/fonts/box_font_48.c"
 )

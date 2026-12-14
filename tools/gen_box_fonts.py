@@ -13,6 +13,7 @@ Outputs (all committed, because CI does not install font tooling):
     assets/fonts/box_font_12.c       C labels and UI text, ASCII + UI strings
     assets/fonts/box_font_16.c       body / dynamic text, ASCII + UI + GB2312 L1
     assets/fonts/box_font_20.c       page titles, ASCII + UI strings
+    assets/fonts/box_font_48.c       dashboard countdown digits only (0-9 : -)
     main/box_font_coverage.c         sorted codepoints covered by box_font_16
     main/box_font_coverage.h
 
@@ -118,7 +119,9 @@ def run_font_conv(source: Path, size: int, points: set[int], out: Path) -> None:
         "--format", "lvgl",
         "--no-compress",
         "--no-kerning",
-        "--symbols", symbols,
+        # 用 --symbols=<值> 形式：符号集可能以 '-' 开头（如 48px 数字字体的
+        # 排序结果是 "-:0123456789"），分开写会被 argparse 当成长选项。
+        f"--symbols={symbols}",
         "--lv-font-name", out.stem,
         "--lv-include", "lvgl.h",
         "-o", str(out),
@@ -194,11 +197,16 @@ def main() -> int:
     print(f"UI strings: {len(ui)} codepoints; GB2312 L1: {len(level1)}; "
           f"16px set: {len(full)}")
     print("Generating fonts...")
-    # 12px 也承载动态文本（附近台站的备注），所以同样带 GB2312 一级字库；
-    # 否则净化表放行、字体却没字形，屏幕上会出现方块。
-    run_font_conv(source, 12, full, FONT_DIR / "box_font_12.c")
-    run_font_conv(source, 16, full, FONT_DIR / "box_font_16.c")
+    # 12px 只负责静态界面文案（动态备注一律用 16px 全量字体显示），
+    # 这样能比全量 GB2312 省约 290KB Flash —— 设备固件要装进 2048K 的 app 槽位。
+    run_font_conv(source, 12, small, FONT_DIR / "box_font_12.c")
+    run_font_16 = full
+    run_font_conv(source, 16, run_font_16, FONT_DIR / "box_font_16.c")
     run_font_conv(source, 20, small, FONT_DIR / "box_font_20.c")
+    # 仪表页主倒计时只需要数字与冒号：用 11 个字形的 48px 字体替代 LVGL 内置
+    # Montserrat 48（后者占 ~97KB Flash，这里约 15KB）。
+    digits = {ord(c) for c in "0123456789:-"}
+    run_font_conv(source, 48, digits, FONT_DIR / "box_font_48.c")
     write_coverage(full)
     print("Done. Build and flash; run the host font-coverage test afterwards.")
     return 0
