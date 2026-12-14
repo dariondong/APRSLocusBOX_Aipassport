@@ -1,0 +1,151 @@
+# APRSlocusBOX · AI Passport
+
+把 FoloToy AI Passport 变成 [APRSlocus](https://github.com/dariondong/APRSLocus) 的**外接显示屏**：
+手机在包里，抬手就能看到「下次上报倒计时、心率 / 里程 / 步数、附近台站、未读与事件」。
+
+本仓库基于 [FoloToy AI Passport](https://gitee.com/FoloToy/ai-passport)（MIT）构建，
+在 `feature/aprslocusbox` 分支上实现该应用；`main` 保持上游基线。
+
+> 设备端不发射、不联网。它只做「一块屏 + 三个键」：手机经 USB 串口把状态推过来，
+> 设备按 `APRSlocusBOX` 行协议应答配置与事件。射频与 APRS-IS 全部留在手机上。
+
+## 界面
+
+石墨深色底 + 单一琥珀强调色，细线分隔、无卡片堆叠、数字优先；中文使用按界面文案
+裁剪的 Noto Sans CJK 子集字体（SIL OFL 1.1）。屏幕 240 × 320，竖屏。
+
+| 页面 | 内容 |
+| --- | --- |
+| **仪表** | 呼号/SSID、定位状态、手机速度/航向/海拔、**下次上报倒计时**（琥珀大数字）、心率、手机电量、本次/累计里程、今日步数、定位精度、未读角标 |
+| **附近台站** | 最近一轮 `NEAR` 列表（最多 8 条），距离 / 方位 / 年龄 / 备注；`OK` 进入台站详情 |
+| **事件记录** | 命令数 / 配置改动 / 错误数 + 最近事件（`USB`、`CFG`、`MSG`、`FIX`、`SAY`、`ERR`…） |
+| **设置** | 亮度、自动变暗、变暗亮度、息屏、提示音、音量、附近页/事件页开关、恢复默认、关于 |
+
+浮层：台站详情、关于（固件/型号/协议/USB/运行时间/内存/设备电量）、手机 `SAY` 留言横幅。
+
+### 三键交互
+
+| 操作 | 行为 |
+| --- | --- |
+| 短按 ↑ / ↓ | 页面内移动（仪表页上直接翻页） |
+| 短按 OK | 确认 / 台站详情 / 调整设置项 |
+| 长按 OK | 回到仪表页 |
+| 长按 ↑ / ↓ | 上一页 / 下一页 |
+
+黑屏或变暗时，第一次按键只负责唤醒屏幕，不执行页面动作（避免误操作）。
+
+## 串口协议兼容
+
+设备实现 [APRSlocusBOX 行协议](https://github.com/dariondong/APRSLocus/blob/main/docs%2Fbox-protocol.md)，
+手机端 `APRSlocus` 的「设备 → APRSlocusBOX」页面可直接管理本设备：
+
+- **传输**：USB CDC（ESP32-C3 原生 USB Serial/JTAG），UTF-8 明文行，`\n` 结尾、`\n`/`\r` 断行；
+  单行 ≤ 159 字节；空行忽略；密码类值（本应用没有）回 `***`。
+- **无握手**：连上后手机只发 `CFG` 回读；设备逐行回 `CFG key=value`。
+- **节流**：手机每 5 秒发 `APP` + `TEL`，每 15 秒发 `NEAR`，喂位置时每 15 秒发 `POS`；
+  这些数据行**不回执**，避免刷满手机日志。
+- **位置新鲜度**：`POS` 超过 60 秒未更新时，设备自行作废该位置并记一条事件（协议要求固件判断）。
+
+### 手机 → 设备
+
+| 命令 | 行为 |
+| --- | --- |
+| `CFG` / `CFG?` | 回读全部配置，逐行 `CFG key=value` |
+| `CFG key=value` | 校验后保存到 NVS，回 `OK` + `EVT CFG key`；未知键回 `unknown key <k>`，值非法回 `EVT ERR bad-value <k>` |
+| `POS lat lon [alt] [spd] [crs]` / `POS OFF` | 记录手机喂来的位置（米 / m/s / 度，中间项不能跳过） |
+| `APP spd crs alt fix is_up unread` | 手机状态；未知值用 `-1`；未读增长会记 `MSG` 事件并响提示音 |
+| `TEL k=v …` | 增量合并遥测（`hr/bat/trip/odo/next/ival/step/acc/guard`），不认识的键忽略 |
+| `NEAR 0` / `NEAR total idx call dist brg age [comment]` | 附近台站；收到 `idx == total` 才提交整轮，半截列表不会上屏 |
+| `SAY <text>` | 顶部横幅显示一行字（4.5 秒或任意键关闭），回 `OK` |
+| `CLEAR` | 清空台站列表，回 `OK` |
+| `TEST` | 回 `selftest OK` |
+| `REBOOT` | 回 `OK` 后重启（会重新枚举 USB） |
+| `BEACON` / `STATUS` / `NET` | 本机无射频、无 APRS-IS：如实回 `EVT ERR no-radio` |
+
+### 设备 → 手机
+
+`CFG key=value`（配置回读）、`EVT <KIND> [text]`（事件：`ERR` 等）、`OK`、`unknown …`、
+`usage: …`、`selftest OK`、`[boot] APRSlocusBOX <版本>`（USB 连上时发一次）。
+
+### 配置键（`CFG` 回读约 12 行，手机端可逐项编辑）
+
+| 键 | 含义 | 默认 | 范围 |
+| --- | --- | --- | --- |
+| `call` | 呼号主体（大写字母/数字） | `BG7LZQ` | 0–7 字符 |
+| `ssid` | SSID 后缀 | `9` | 0–15 |
+| `name` | 顶栏显示名 | `APRSlocusBOX` | ≤ 20 字节 |
+| `bright` | 背光 | `100` | 20–100 |
+| `dim` | 无操作变暗延时（秒，0=不变暗） | `60` | 0–3600 |
+| `dim_pct` | 变暗后亮度 | `15` | 0–40 |
+| `sleep` | 无操作息屏延时（秒，0=不息屏） | `120` | 0–3600 |
+| `beep` | 提示音开关 | `1` | 0/1 |
+| `beep_vol` | 提示音音量 | `60` | 0–100 |
+| `page_near` | 显示「附近台站」页 | `1` | 0/1 |
+| `page_evt` | 显示「事件记录」页 | `1` | 0/1 |
+
+## 目录结构
+
+```text
+main/box_cfg.[ch]        配置键表、校验、序列化、NVS 无关的持久化回调     （纯逻辑）
+main/box_state.[ch]      运行时状态、事件环形缓冲、NEAR 整轮提交        （纯逻辑）
+main/box_proto.[ch]      行协议解析 / 回行 / 错误语义                   （纯逻辑）
+main/box_utf8.[ch]       UTF-8 截断、校验、码点读写                      （纯逻辑）
+main/box_text.[ch]       字形覆盖净化 + 数值格式化                      （纯逻辑）
+main/box_ui_strings.[ch] 全部界面与事件文案（字体子集按这份清单裁剪）
+main/box_ui.[ch]         LVGL 界面：四页 + 浮层 + 三键交互
+main/box_font_coverage.* 字体覆盖表（由脚本生成）
+main/box_link.[ch]       USB Serial/JTAG 链路
+main/box_store.[ch]      NVS 持久化
+main/box_beep.[ch]       ES8311 提示音（懒初始化，失败不影响主流程）
+main/main.c              启动顺序、按键队列、息屏/变暗、状态锁
+assets/fonts/            中文字形子集（12/16/20 px，4bpp）与 OFL 许可
+tools/gen_box_fonts.py   字体与覆盖表生成脚本
+tests/test_box_*.c       协议 / 配置 / 状态 / UTF-8 / 字体覆盖的主机测试
+```
+
+界面文案集中在 `main/box_ui_strings.c`：新增中文文案后重新运行
+`python3 tools/gen_box_fonts.py` 生成字体，`tests/test_box_font_coverage.c` 会拦住漏字。
+
+动态文本（台站备注、手机留言）会先经过 `box_text_sanitize()`：超出 GB2312 一级字库或
+字体子集的字符替换为 `?`，保证屏幕上不会出现空白/豆腐块。
+
+## 构建与验证
+
+上游要求 ESP-IDF **5.5.3**、目标 `esp32c3`。本仓库的云端构建（GitHub Actions
+`.github/workflows/build-firmware.yml`）用官方容器完成编译与合并镜像校验：
+
+```bash
+# 本地完整门禁（需要已激活的 ESP-IDF 5.5.3）
+./tools/validate.sh            # 静态检查 + 主机测试 + 固件编译与校验
+./tools/validate.sh --static   # 只跑仓库检查与主机测试
+./tools/validate.sh --firmware # 只编译并校验合并镜像
+```
+
+云端产物：`Build firmware` 工作流（`workflow_dispatch` 可手动触发）的 artifact 里
+`build/FoloToy-AI-Passport-full.bin`，即可从 `0x0` 烧写的合并镜像；归档目录
+`build/firmware/<sha256>/` 另有 ELF/MAP 与 `manifest.json`。
+
+### 刷写
+
+```bash
+# 合并镜像从 0x0 整片写入（示例端口按实际枚举替换）
+esptool.py --chip esp32c3 -p /dev/ttyACM0 write_flash 0x0 FoloToy-AI-Passport-full.bin
+```
+
+合并镜像在 NVS 区间是 `0xFF`，**不保证保留已有配置**：刷写后呼号、亮度等设置会回到默认值。
+刷写在获得用户明确同意后再执行。
+
+## 已知限制（真机验证前）
+
+- 设备没有射频与 APRS-IS：`BEACON` / `STATUS` / `NET` 一律回 `EVT ERR no-radio`（这是产品定位，不是缺陷）。
+- 手机端盒子页的 `link/host/port/bsec/gps/pass` 等 APRS-IS 相关键本应用不提供，页面显示 `—`。
+- 提示音依赖 ES8311 初始化成功；失败时静默降级。
+- 所有设备行为（串口枚举、DTR/RTS 打开、屏幕观感、按键手感、提示音）尚未在真机验证。
+
+## 许可
+
+- 本仓库基于上游 [ai-passport](https://gitee.com/FoloToy/ai-passport)，MIT License。
+- 内嵌中文字体子集来自 Noto Sans CJK SC，SIL Open Font License 1.1
+  （全文见 [`assets/fonts/OFL.txt`](assets/fonts/OFL.txt)）。
+- 串口协议与手机端交互定义来自 [APRSLocus](https://github.com/dariondong/APRSLocus)（GPLv3），
+  本固件是独立实现、不包含其代码。

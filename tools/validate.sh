@@ -68,6 +68,30 @@ run_static_checks() {
         tests/test_bsp_audio_recovery.c components/bsp/src/bsp_es8311_sleep_check.c \
         -o "${test_dir}/test_bsp_audio_recovery"
     "${test_dir}/test_bsp_audio_recovery"
+    # APRSlocusBOX：协议/配置/状态/字体覆盖的纯逻辑测试
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Imain \
+        tests/test_box_utf8.c main/box_utf8.c \
+        -o "${test_dir}/test_box_utf8"
+    "${test_dir}/test_box_utf8"
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Imain \
+        tests/test_box_cfg.c main/box_cfg.c main/box_utf8.c \
+        -o "${test_dir}/test_box_cfg"
+    "${test_dir}/test_box_cfg"
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Imain \
+        tests/test_box_state.c main/box_state.c main/box_utf8.c -lm \
+        -o "${test_dir}/test_box_state"
+    "${test_dir}/test_box_state"
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Imain \
+        tests/test_box_proto.c main/box_proto.c main/box_cfg.c main/box_state.c \
+        main/box_utf8.c main/box_ui_strings.c -lm \
+        -o "${test_dir}/test_box_proto"
+    "${test_dir}/test_box_proto"
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Imain \
+        tests/test_box_font_coverage.c main/box_text.c main/box_utf8.c \
+        main/box_ui_strings.c main/box_font_coverage.c \
+        -o "${test_dir}/test_box_font_coverage"
+    "${test_dir}/test_box_font_coverage"
+
     for demo in audio low_power ble wifi; do
         "${CC:-cc}" -std=c11 -Wall -Wextra -Werror \
             -ffunction-sections -fdata-sections -Itests/demo_stubs -Imain \

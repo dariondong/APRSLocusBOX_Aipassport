@@ -1,0 +1,130 @@
+// main/box_ui_strings.h
+// 界面与事件文案的唯一来源。
+//
+// 为什么集中在一处：
+//   1) 固件里嵌的是**手工子集**中文字体，字形靠生成脚本按这份清单裁剪；
+//      文案散落在各文件里，生成器就漏字，真机上表现为方块/空白。
+//   2) 主机测试 test_box_font_coverage 会逐字符核对这份清单都能被字体渲染。
+//
+// 新增文案的流程：在这里加一个 id + 一条中文，再跑
+//   python3 tools/gen_box_fonts.py
+// 重新生成字体与覆盖表；漏跑会被上面那个主机测试拦下。
+#pragma once
+
+typedef enum {
+    BOX_STR_NONE = 0,
+    // 页面标题
+    BOX_STR_PAGE_DASH,
+    BOX_STR_PAGE_NEAR,
+    BOX_STR_PAGE_EVT,
+    BOX_STR_PAGE_SET,
+    // 品牌 / 开机
+    BOX_STR_BRAND_APRS,
+    BOX_STR_BRAND_BOX,
+    BOX_STR_BRAND_SUB,
+    BOX_STR_BOOT_TAG,
+    // 仪表页
+    BOX_STR_DASH_NEXT,
+    BOX_STR_DASH_MANUAL,
+    BOX_STR_DASH_UNREAD_NONE,
+    BOX_STR_DASH_UNREAD_FMT,
+    BOX_STR_DASH_FIX_OK,
+    BOX_STR_DASH_FIX_NO,
+    BOX_STR_DASH_WAIT_PHONE,
+    BOX_STR_DASH_NO_APP,
+    BOX_STR_DASH_LAST_EVT,
+    BOX_STR_TEL_HR,
+    BOX_STR_TEL_BAT,
+    BOX_STR_TEL_TRIP,
+    BOX_STR_TEL_ODO,
+    BOX_STR_TEL_STEP,
+    BOX_STR_TEL_ACC,
+    BOX_STR_TEL_GUARD_ON,
+    BOX_STR_TEL_GUARD_OFF,
+    // 附近页 / 详情
+    BOX_STR_NEAR_EMPTY,
+    BOX_STR_NEAR_COUNT_FMT,
+    BOX_STR_NEAR_MORE_FMT,
+    BOX_STR_NEAR_NO_COMMENT,
+    BOX_STR_DETAIL_TITLE,
+    BOX_STR_DETAIL_CALL,
+    BOX_STR_DETAIL_DIST,
+    BOX_STR_DETAIL_BRG,
+    BOX_STR_DETAIL_AGE,
+    BOX_STR_DETAIL_COMMENT,
+    BOX_STR_DETAIL_UNKNOWN,
+    BOX_STR_DEGREE,
+    // 事件页
+    BOX_STR_EVT_EMPTY,
+    BOX_STR_EVT_CMD,
+    BOX_STR_EVT_CFG,
+    BOX_STR_EVT_ERR,
+    BOX_STR_EVT_MSG,
+    // 设置页
+    BOX_STR_SET_BRIGHT,
+    BOX_STR_SET_DIM,
+    BOX_STR_SET_DIM_PCT,
+    BOX_STR_SET_SLEEP,
+    BOX_STR_SET_BEEP,
+    BOX_STR_SET_BEEP_VOL,
+    BOX_STR_SET_PAGE_NEAR,
+    BOX_STR_SET_PAGE_EVT,
+    BOX_STR_SET_RESET,
+    BOX_STR_SET_RESET_CONFIRM,
+    BOX_STR_SET_RESET_DONE,
+    BOX_STR_SET_ON,
+    BOX_STR_SET_OFF,
+    BOX_STR_SET_NEVER,
+    BOX_STR_SET_SEC_FMT,
+    BOX_STR_SET_MIN_FMT,
+    // 关于
+    BOX_STR_ABOUT,
+    BOX_STR_ABOUT_FW,
+    BOX_STR_ABOUT_MODEL,
+    BOX_STR_ABOUT_UPTIME,
+    BOX_STR_ABOUT_HEAP,
+    BOX_STR_ABOUT_PROTO,
+    BOX_STR_ABOUT_USB,
+    BOX_STR_ABOUT_BAT,
+    BOX_STR_ABOUT_USB_ON,
+    BOX_STR_ABOUT_USB_OFF,
+    BOX_STR_ABOUT_MODEL_NAME,
+    BOX_STR_ABOUT_PROTO_NAME,
+    BOX_STR_UPTIME_HM_FMT,
+    BOX_STR_UPTIME_M_FMT,
+    BOX_STR_UPTIME_S_FMT,
+    // 底部提示
+    BOX_STR_HINT_DASH,
+    BOX_STR_HINT_NEAR,
+    BOX_STR_HINT_NEAR_EMPTY,
+    BOX_STR_HINT_EVT,
+    BOX_STR_HINT_SET,
+    BOX_STR_HINT_DETAIL,
+    BOX_STR_HINT_SAY,
+    // 事件文案（写进设备事件页）
+    BOX_STR_EV_USB_ON,
+    BOX_STR_EV_USB_OFF,
+    BOX_STR_EV_BOOT,
+    BOX_STR_EV_CFG_SET,
+    BOX_STR_EV_CFG_READ,
+    BOX_STR_EV_SAY,
+    BOX_STR_EV_CLEAR,
+    BOX_STR_EV_TEST,
+    BOX_STR_EV_REBOOT,
+    BOX_STR_EV_NO_RADIO,
+    BOX_STR_EV_BAD_VALUE,
+    BOX_STR_EV_UNKNOWN_CMD,
+    BOX_STR_EV_LINE_LONG,
+    BOX_STR_EV_NEW_MSG,
+    BOX_STR_EV_FIX_OK,
+    BOX_STR_EV_FIX_LOST,
+    BOX_STR_EV_NEAR_UPDATE,
+    BOX_STR_EV_POS,
+    BOX_STR_EV_POS_STALE,
+    BOX_STR_EV_APP,
+    BOX_STR_SAY_CAPTION,
+    BOX_STR_COUNT,
+} box_str_id_t;
+
+// 取文案。id 越界返回空串（永远不返回 NULL，方便直接塞给 LVGL）。
+const char *box_str(box_str_id_t id);
