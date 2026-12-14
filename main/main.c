@@ -17,6 +17,7 @@
 #include "box_beep.h"
 #include "box_ble.h"
 #include "box_cfg.h"
+#include "box_diag.h"
 #include "box_link.h"
 #include "box_state.h"
 #include "box_store.h"
@@ -47,10 +48,20 @@ typedef struct {
 // 启动阶段诊断：RTC 保留内存在 panic/软复位后仍然有效。
 // 上次没走到 BOOT_STAGE_DONE 就把数字显示在开机页，替代串口日志。
 #define BOOT_STAGE_DONE 90
+// 8 = 进入 BLE 启动（box_ble.c 里继续打 9/10/11）；若上次停在这一段，
+// 说明 BLE 初始化/启动会导致复位：本次启动先跳过 BLE，让设备能用并显示阶段号。
+#define BOOT_STAGE_BLE 8
+#define BOOT_MAGIC 0x424F5831u
 RTC_NOINIT_ATTR static uint32_t s_boot_stage;
+RTC_NOINIT_ATTR static uint32_t s_boot_magic;
 static uint32_t s_prev_boot_stage;
+static bool s_ble_skipped;
+static uint32_t s_boot_started_ms;
 
 static void boot_stage(uint32_t stage) { s_boot_stage = stage; }
+
+// box_ble.c 用它在 BLE 初始化各子步骤打点。
+void box_diag_stage(uint32_t stage) { s_boot_stage = stage; }
 
 static box_cfg_t s_cfg;
 static box_state_t s_state;
@@ -218,6 +229,12 @@ static void idle_task(void *argument) {
     uint32_t last_rx_seen = 0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(300));
+        // 稳定运行 5 秒才把启动阶段标记为完成：之后任何崩溃都会在下次开机
+        // 被识别为异常启动，并显示停在第几步（含 BLE 自保护）。
+        if (s_boot_stage != BOOT_STAGE_DONE &&
+            now_ms() - s_boot_started_ms >= 5000u) {
+            boot_stage(BOOT_STAGE_DONE);
+        }
         box_state_snapshot(&s_state, &s_idle_snapshot);
         const box_state_t *snapshot = &s_idle_snapshot;
         if (snapshot->last_rx_ms != last_rx_seen && snapshot->last_rx_ms != 0) {
@@ -249,9 +266,16 @@ static void idle_task(void *argument) {
 // ─── 入口 ───
 
 void app_main(void) {
+    if (s_boot_magic != BOOT_MAGIC) {
+        s_boot_magic = BOOT_MAGIC;
+        s_boot_stage = 0;
+    }
     s_prev_boot_stage = (s_boot_stage > 0 && s_boot_stage < BOOT_STAGE_DONE)
                             ? s_boot_stage
                             : 0;
+    // 上次在 BLE 启动阶段崩溃：本次先跳过 BLE，保证能进界面并把阶段号显示出来。
+    s_ble_skipped = s_prev_boot_stage >= BOOT_STAGE_BLE;
+    s_boot_started_ms = now_ms();
     boot_stage(1);
 
     const uint32_t wake_causes = esp_sleep_get_wakeup_causes();
@@ -311,8 +335,13 @@ void app_main(void) {
     s_last_activity_ms = now_ms();
     box_link_start(&s_cfg, store_ok ? &s_store : NULL, &s_state, on_cfg_changed,
                    NULL);
-    boot_stage(8);
-    box_ble_start();
+    if (s_ble_skipped) {
+        ESP_LOGW(TAG, "上次停在 BLE 阶段（第 %u 步），本次跳过 BLE；"
+                      "重新上电/重启后会再试", (unsigned)s_prev_boot_stage);
+    } else {
+        boot_stage(BOOT_STAGE_BLE);
+        box_ble_start();
+    }
     s_input_ready = true;
     if (xTaskCreate(battery_task, "box_batt", 4096, NULL, 2, NULL) != pdPASS) {
         ESP_LOGW(TAG, "电量任务创建失败");
@@ -321,7 +350,7 @@ void app_main(void) {
         ESP_LOGW(TAG, "息屏任务创建失败");
     }
 
-    boot_stage(BOOT_STAGE_DONE);
-    ESP_LOGI(TAG, "APRSlocusBOX %s 就绪（NVS %s，上次启动阶段 %u）", BOX_FW_VERSION,
-             store_ok ? "已挂载" : "不可用", (unsigned)s_prev_boot_stage);
+    ESP_LOGI(TAG, "APRSlocusBOX %s 就绪（NVS %s，上次启动阶段 %u%s）", BOX_FW_VERSION,
+             store_ok ? "已挂载" : "不可用", (unsigned)s_prev_boot_stage,
+             s_ble_skipped ? "，本次跳过 BLE" : "");
 }

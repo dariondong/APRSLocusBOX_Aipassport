@@ -10,6 +10,7 @@
 
 #include <string.h>
 
+#include "box_diag.h"
 #include "box_link.h"
 #include "esp_err.h"
 #include "esp_log.h"
@@ -279,11 +280,11 @@ static int gap_event(struct ble_gap_event *event, void *arg) {
 }
 
 static void on_sync(void) {
+    // 只做轻量的地址/广播设置；GATT 服务注册放在 host 任务启动之前
+    // （与 ESP-IDF NimBLE 示例一致），避免 host 任务栈里做重活。
     int rc = ble_hs_util_ensure_addr(0);
     if (rc == 0) rc = ble_hs_id_infer_auto(0, &s_addr_type);
     if (rc == 0) rc = ble_att_set_preferred_mtu(BOX_BLE_ATT_MTU);
-    if (rc == 0) rc = ble_gatts_count_cfg(s_svcs);
-    if (rc == 0) rc = ble_gatts_add_svcs(s_svcs);
     if (rc == 0) rc = ble_svc_gap_device_name_set(BOX_BLE_NAME);
     if (rc == 0) rc = advertise();
     if (rc != 0) ESP_LOGE(TAG, "NimBLE 同步失败: %d", rc);
@@ -324,10 +325,16 @@ bool box_ble_connected(void) {
     return s_connected && s_notify_enabled;
 }
 
-void box_ble_start(void) {
+// BLE 初始化放在独立任务（栈 6144）里、延迟一点开始：不占 app_main 栈，
+// 也便于用启动阶段号（9/10/11）定位 BLE 初始化各步。
+static void ble_init_task(void *argument) {
+    (void)argument;
+    vTaskDelay(pdMS_TO_TICKS(400));
+
     s_rx_queue = xQueueCreate(BOX_BLE_RX_QUEUE_DEPTH, sizeof(ble_rx_msg_t));
     if (s_rx_queue == NULL) {
         ESP_LOGE(TAG, "BLE RX 队列创建失败");
+        vTaskDelete(NULL);
         return;
     }
     if (xTaskCreate(worker_task, "box_ble", 6144, NULL, 3, &s_worker_task) !=
@@ -335,25 +342,46 @@ void box_ble_start(void) {
         ESP_LOGE(TAG, "BLE 任务创建失败");
         vQueueDelete(s_rx_queue);
         s_rx_queue = NULL;
+        vTaskDelete(NULL);
         return;
     }
     ble_npl_event_init(&s_tx_event, tx_event_cb, NULL);
 
+    box_diag_stage(9);
     const esp_err_t err = nimble_port_init();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "NimBLE 初始化失败：%s", esp_err_to_name(err));
+        vTaskDelete(NULL);
         return;
     }
     ble_svc_gap_init();
     ble_svc_gatt_init();
+    int rc = ble_gatts_count_cfg(s_svcs);
+    if (rc == 0) rc = ble_gatts_add_svcs(s_svcs);
+    if (rc != 0) {
+        ESP_LOGE(TAG, "GATT 服务注册失败: %d", rc);
+        vTaskDelete(NULL);
+        return;
+    }
     ble_hs_cfg.sync_cb = on_sync;
     ble_hs_cfg.reset_cb = on_reset;
 
+    box_diag_stage(10);
     if (xTaskCreatePinnedToCore(host_task, "nimble_host", NIMBLE_HS_STACK_SIZE,
                                 NULL, configMAX_PRIORITIES - 4, &s_host_task,
                                 NIMBLE_CORE) != pdPASS) {
         ESP_LOGE(TAG, "NimBLE host 任务创建失败");
+        vTaskDelete(NULL);
         return;
     }
+    box_diag_stage(11);
     ESP_LOGI(TAG, "BLE 外设已启动，广播名 %s", BOX_BLE_NAME);
+    vTaskDelete(NULL);
+}
+
+void box_ble_start(void) {
+    if (xTaskCreate(ble_init_task, "box_ble_init", 6144, NULL, 3, NULL) !=
+        pdPASS) {
+        ESP_LOGE(TAG, "BLE 初始化任务创建失败");
+    }
 }
