@@ -120,6 +120,7 @@ def run_font_conv(source: Path, size: int, points: set[int], out: Path) -> None:
         "--no-kerning",
         "--symbols", symbols,
         "--lv-font-name", out.stem,
+        "--lv-include", "lvgl.h",
         "-o", str(out),
     ]
     result = subprocess.run(command, capture_output=True, text=True)

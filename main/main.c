@@ -81,15 +81,6 @@ static void backlight_apply(void) {
     }
 }
 
-static void note_activity(void) {
-    s_last_activity_ms = now_ms();
-    if (s_dimmed || s_screen_off) {
-        s_dimmed = false;
-        s_screen_off = false;
-        backlight_apply();
-    }
-}
-
 // ─── 界面回调 ───
 
 static void ui_save_cfg(void *ctx) {

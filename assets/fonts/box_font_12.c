@@ -1,13 +1,13 @@
 /*******************************************************************************
  * Size: 12 px
  * Bpp: 4
- * Opts: --font /root/workspace/ai-passport/build-tools/fonts/NotoSansCJKsc-Regular.otf --size 12 --bpp 4 --format lvgl --no-compress --no-kerning --symbols  !"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~°·↑↓一上下不丢个中串主事于亮今从令仪件任位修值关内再分列到动协发变口台号合同启呼命回固型备复外失存守完定射小屏已度开弃录待心态恢息情意成手护报择按据接推提收改数整断新方无日时显暗更最有期未本机条检次步没法注消清滚状率电留知确示离秒程空站等精累置翻自行表言计认议记设详误读调超距过运近返还连送选配里重量钟错键长闭间附音页频默， --lv-font-name box_font_12 -o /root/workspace/ai-passport/assets/fonts/box_font_12.c
+ * Opts: --font /root/workspace/ai-passport/build-tools/fonts/NotoSansCJKsc-Regular.otf --size 12 --bpp 4 --format lvgl --no-compress --no-kerning --symbols  !"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~°·↑↓一上下不丢个中串主事于亮今从令仪件任位修值关内再分列到动协发变口台号合同启呼命回固型备复外失存守完定射小屏已度开弃录待心态恢息情意成手护报择按据接推提收改数整断新方无日时显暗更最有期未本机条检次步没法注消清滚状率电留知确示离秒程空站等精累置翻自行表言计认议记设详误读调超距过运近返还连送选配里重量钟错键长闭间附音页频默， --lv-font-name box_font_12 --lv-include lvgl.h -o /root/workspace/ai-passport/assets/fonts/box_font_12.c
  ******************************************************************************/
 
 #ifdef LV_LVGL_H_INCLUDE_SIMPLE
 #include "lvgl.h"
 #else
-#include "lvgl/lvgl.h"
+#include "lvgl.h"
 #endif
 
 #ifndef BOX_FONT_12
