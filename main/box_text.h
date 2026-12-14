@@ -25,3 +25,6 @@ size_t box_text_bearing(char *out, size_t out_size, int degrees);
 size_t box_text_age(char *out, size_t out_size, int seconds);
 size_t box_text_duration(char *out, size_t out_size, int seconds);
 size_t box_text_uptime(char *out, size_t out_size, uint32_t seconds);
+
+// Maidenhead 网格（6 位，如 "OL72AN"），用于位置页主数字。越界输入按边界夹取。
+void box_text_grid(double lat, double lon, char *out, size_t out_size);

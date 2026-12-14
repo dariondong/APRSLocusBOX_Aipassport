@@ -143,3 +143,27 @@ size_t box_text_uptime(char *out, size_t out_size, uint32_t seconds) {
                        (unsigned)(seconds / 3600),
                        (unsigned)((seconds % 3600) / 60));
 }
+
+void box_text_grid(double lat, double lon, char *out, size_t out_size) {
+    if (out == NULL || out_size == 0) return;
+    if (lat < -90.0) lat = -90.0;
+    if (lat > 90.0) lat = 90.0;
+    if (lon < -180.0) lon = -180.0;
+    if (lon > 180.0) lon = 180.0;
+    double x = lon + 180.0;
+    double y = lat + 90.0;
+    const int field_lon = (int)(x / 20.0);
+    const int field_lat = (int)(y / 10.0);
+    x -= field_lon * 20.0;
+    y -= field_lat * 10.0;
+    const int square_lon = (int)(x / 2.0);
+    const int square_lat = (int)(y / 1.0);
+    x -= square_lon * 2.0;
+    y -= square_lat * 1.0;
+    int sub_lon = (int)(x * 12.0 / 1.0);
+    int sub_lat = (int)(y * 24.0 / 1.0);
+    if (sub_lon > 23) sub_lon = 23;
+    if (sub_lat > 23) sub_lat = 23;
+    snprintf(out, out_size, "%c%c%d%d%c%c", 'A' + field_lon, 'A' + field_lat,
+             square_lon, square_lat, 'A' + sub_lon, 'A' + sub_lat);
+}

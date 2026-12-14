@@ -9,17 +9,19 @@
 // 顶部圆点指示页，底部一行提示当前上下文可做的动作。
 #include "box_ui.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "bsp_button.h"
 #include "bsp_display.h"
+#include "bsp_pins.h"
 #include "box_text.h"
 #include "box_theme.h"
 #include "box_ui_strings.h"
 #include "lvgl.h"
 
-enum { PAGE_DASH = 0, PAGE_NEAR, PAGE_EVT, PAGE_SET, PAGE_COUNT };
+enum { PAGE_DASH = 0, PAGE_POS, PAGE_RADAR, PAGE_NEAR, PAGE_EVT, PAGE_SET, PAGE_COUNT };
 
 #define NEAR_ROWS 6
 #define EVT_ROWS 5
@@ -65,6 +67,35 @@ static uint32_t s_hold_started;
 static uint32_t s_hold_last;
 static void hold_repeat_cb(lv_timer_t *timer);
 
+// 位置页：手机喂入位置（POS）的最新时刻，按 LVGL tick 记，避免和 esp_timer 时基混用。
+static uint32_t s_pos_lv_seen_ms;
+static uint32_t s_pos_lv_at;
+
+// 按键自判定：按下/松开时间、是否已进入长按或按住重复
+static int s_pressed_btn = -1;
+static uint32_t s_press_at;
+static bool s_hold_repeated;
+static bool s_long_fired;
+
+// 雷达罗盘页
+#define RADAR_SIZE 168
+#define RADAR_CENTER 84
+#define RADAR_RANGE_PIXELS 78
+static lv_obj_t *s_radar_scope;
+static lv_obj_t *s_radar_range;
+static lv_obj_t *s_radar_count;
+static lv_obj_t *s_radar_empty;
+static lv_obj_t *s_radar_blip[BOX_NEAR_MAX];
+static lv_obj_t *s_radar_sweep;
+static lv_obj_t *s_radar_trail;
+static lv_obj_t *s_radar_call;
+static lv_obj_t *s_radar_meta;
+static lv_obj_t *s_radar_comment;
+static lv_point_precise_t s_sweep_pts[2];
+static lv_point_precise_t s_trail_pts[2];
+static int s_sweep_deg;
+static int s_radar_max_m;
+
 static lv_obj_t *s_main_scr;
 static lv_obj_t *s_splash_scr;
 static lv_obj_t *s_page_obj[PAGE_COUNT];
@@ -91,6 +122,12 @@ static lv_obj_t *s_next_caption;
 static lv_obj_t *s_next;
 static lv_obj_t *s_ival;
 static lv_obj_t *s_tel_value[6];
+
+// 位置页
+static lv_obj_t *s_pos_grid;
+static lv_obj_t *s_pos_dot;
+static lv_obj_t *s_pos_status;
+static lv_obj_t *s_pos_value[5];
 
 // 附近页
 static lv_obj_t *s_near_count;
@@ -427,6 +464,330 @@ static void refresh_dash(void) {
         }
         label_set(s_tel_value[i], text);
     }
+}
+
+// ─── 位置页（手机 POS 喂入）───
+
+static void build_pos(void) {
+    lv_obj_t *page = s_page_obj[PAGE_POS];
+
+    lv_obj_t *caption = label_new(page, &box_font_12, BT_MUTED,
+                                  box_str(BOX_STR_POS_GRID));
+    lv_obj_set_pos(caption, 0, 0);
+
+    s_pos_grid = label_new(page, &lv_font_montserrat_48, BT_DIM, "--");
+    lv_obj_set_pos(s_pos_grid, -1, 12);
+
+    s_pos_dot = lv_obj_create(page);
+    lv_obj_remove_style_all(s_pos_dot);
+    lv_obj_set_size(s_pos_dot, 6, 6);
+    lv_obj_set_style_radius(s_pos_dot, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(s_pos_dot, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(s_pos_dot, lv_color_hex(BT_DIM), 0);
+    lv_obj_set_pos(s_pos_dot, 0, 76);
+
+    s_pos_status = label_new(page, &box_font_12, BT_MUTED, "");
+    lv_obj_set_pos(s_pos_status, 12, 70);
+
+    bt_hline(page, 0, 92, BODY_W, BT_LINE);
+
+    static const box_str_id_t labels[5] = {
+        BOX_STR_POS_LAT, BOX_STR_POS_LON, BOX_STR_POS_ALT,
+        BOX_STR_POS_SPD, BOX_STR_POS_CRS,
+    };
+    for (int i = 0; i < 5; i++) {
+        const int y = 100 + i * 23;
+        lv_obj_t *label = label_new(page, &box_font_12, BT_MUTED,
+                                    box_str(labels[i]));
+        lv_obj_set_pos(label, 0, y + 3);
+        s_pos_value[i] = label_new(page, &box_font_16, BT_TEXT, "--");
+        label_right(s_pos_value[i], 76, y, BODY_W - 76);
+        label_dot(s_pos_value[i], BODY_W - 76);
+    }
+}
+
+static void refresh_pos(void) {
+    char text[64];
+    const bool valid = s_snap.pos.valid;
+
+    if (valid) {
+        char grid[8];
+        box_text_grid(s_snap.pos.lat, s_snap.pos.lon, grid, sizeof(grid));
+        bt_text(s_pos_grid, &lv_font_montserrat_48, BT_ACCENT);
+        label_set(s_pos_grid, grid);
+
+        const uint32_t age_s = (lv_tick_get() - s_pos_lv_at) / 1000u;
+        format_uint(text, sizeof(text), box_str(BOX_STR_POS_FRESH_FMT),
+                    (unsigned)age_s);
+        label_set(s_pos_status, text);
+        lv_obj_set_style_bg_color(s_pos_dot, lv_color_hex(BT_OK), 0);
+
+        const double lat = s_snap.pos.lat;
+        const double lon = s_snap.pos.lon;
+        const double lat_abs = lat >= 0.0 ? lat : -lat;
+        const double lon_abs = lon >= 0.0 ? lon : -lon;
+        snprintf(text, sizeof(text), "%.5f%s%c", lat_abs,
+                 box_str(BOX_STR_DEGREE), lat >= 0.0 ? 'N' : 'S');
+        bt_text(s_pos_value[0], &box_font_16, BT_TEXT);
+        label_set(s_pos_value[0], text);
+        snprintf(text, sizeof(text), "%.5f%s%c", lon_abs,
+                 box_str(BOX_STR_DEGREE), lon >= 0.0 ? 'E' : 'W');
+        label_set(s_pos_value[1], text);
+
+        if (s_snap.pos.has_alt) {
+            snprintf(text, sizeof(text), "%.1f m", (double)s_snap.pos.alt_m);
+            bt_text(s_pos_value[2], &box_font_16, BT_TEXT);
+        } else {
+            snprintf(text, sizeof(text), "--");
+            bt_text(s_pos_value[2], &box_font_16, BT_DIM);
+        }
+        label_set(s_pos_value[2], text);
+
+        if (s_snap.pos.has_spd) {
+            snprintf(text, sizeof(text), "%.1f km/h",
+                     (double)s_snap.pos.spd_mps * 3.6);
+            bt_text(s_pos_value[3], &box_font_16, BT_TEXT);
+        } else {
+            snprintf(text, sizeof(text), "--");
+            bt_text(s_pos_value[3], &box_font_16, BT_DIM);
+        }
+        label_set(s_pos_value[3], text);
+
+        if (s_snap.pos.has_crs) {
+            snprintf(text, sizeof(text), "%.0f%s", (double)s_snap.pos.crs_deg,
+                     box_str(BOX_STR_DEGREE));
+            bt_text(s_pos_value[4], &box_font_16, BT_TEXT);
+        } else {
+            snprintf(text, sizeof(text), "--");
+            bt_text(s_pos_value[4], &box_font_16, BT_DIM);
+        }
+        label_set(s_pos_value[4], text);
+    } else {
+        bt_text(s_pos_grid, &lv_font_montserrat_48, BT_DIM);
+        label_set(s_pos_grid, "--");
+        label_set(s_pos_status, box_str(BOX_STR_POS_WAIT));
+        lv_obj_set_style_bg_color(s_pos_dot, lv_color_hex(BT_DIM), 0);
+        for (int i = 0; i < 5; i++) {
+            bt_text(s_pos_value[i], &box_font_16, BT_DIM);
+            label_set(s_pos_value[i], "--");
+        }
+    }
+}
+
+// ─── 雷达罗盘页 ───
+// 以自己为圆心，把 NEAR 列表里的台站按「方位角 + 距离/量程」画成光点；
+// 扫描线缓慢旋转，选中的光点放大，下方显示呼号/距离/方位/年龄/备注。
+
+static lv_obj_t *radar_ring(lv_obj_t *scope, int diameter, uint32_t color) {
+    lv_obj_t *ring = lv_obj_create(scope);
+    lv_obj_remove_style_all(ring);
+    lv_obj_set_size(ring, diameter, diameter);
+    lv_obj_set_pos(ring, RADAR_CENTER - diameter / 2,
+                   RADAR_CENTER - diameter / 2);
+    lv_obj_set_style_radius(ring, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(ring, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(ring, 1, 0);
+    lv_obj_set_style_border_color(ring, lv_color_hex(color), 0);
+    lv_obj_set_style_border_opa(ring, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(ring, LV_OBJ_FLAG_SCROLLABLE);
+    return ring;
+}
+
+static void radar_ray(lv_point_precise_t *points, int degrees) {
+    const double rad = (double)degrees * 3.141592653589793 / 180.0;
+    points[0].x = RADAR_CENTER;
+    points[0].y = RADAR_CENTER;
+    points[1].x = RADAR_CENTER + (int)(sin(rad) * RADAR_RANGE_PIXELS);
+    points[1].y = RADAR_CENTER - (int)(cos(rad) * RADAR_RANGE_PIXELS);
+}
+
+static void radar_update_sweep(void) {
+    if (s_radar_sweep == NULL || s_radar_trail == NULL) return;
+    radar_ray(s_sweep_pts, s_sweep_deg);
+    radar_ray(s_trail_pts, (s_sweep_deg + 360 - 26) % 360);
+    lv_line_set_points(s_radar_sweep, s_sweep_pts, 2);
+    lv_line_set_points(s_radar_trail, s_trail_pts, 2);
+}
+
+static void build_radar(void) {
+    lv_obj_t *page = s_page_obj[PAGE_RADAR];
+
+    lv_obj_t *cap = label_new(page, &box_font_12, BT_MUTED,
+                              box_str(BOX_STR_RADAR_RANGE));
+    lv_obj_set_pos(cap, 0, 0);
+    s_radar_range = label_new(page, &lv_font_montserrat_12, BT_MUTED, "");
+    lv_obj_set_pos(s_radar_range, 28, 0);
+    s_radar_count = label_new(page, &box_font_12, BT_MUTED, "");
+    label_right(s_radar_count, 108, 0, 100);
+
+    s_radar_scope = lv_obj_create(page);
+    lv_obj_remove_style_all(s_radar_scope);
+    lv_obj_set_pos(s_radar_scope, 20, 14);
+    lv_obj_set_size(s_radar_scope, RADAR_SIZE, RADAR_SIZE);
+    lv_obj_set_style_radius(s_radar_scope, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(s_radar_scope, lv_color_hex(0x0D0F12), 0);
+    lv_obj_set_style_bg_opa(s_radar_scope, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(s_radar_scope, LV_OBJ_FLAG_SCROLLABLE);
+
+    radar_ring(s_radar_scope, 156, BT_LINE);
+    radar_ring(s_radar_scope, 104, BT_LINE);
+    radar_ring(s_radar_scope, 52, BT_LINE);
+
+    lv_obj_t *hline = lv_obj_create(s_radar_scope);
+    lv_obj_remove_style_all(hline);
+    lv_obj_set_pos(hline, 6, RADAR_CENTER);
+    lv_obj_set_size(hline, RADAR_SIZE - 12, 1);
+    lv_obj_set_style_bg_color(hline, lv_color_hex(BT_LINE), 0);
+    lv_obj_set_style_bg_opa(hline, LV_OPA_COVER, 0);
+
+    lv_obj_t *vline = lv_obj_create(s_radar_scope);
+    lv_obj_remove_style_all(vline);
+    lv_obj_set_pos(vline, RADAR_CENTER, 6);
+    lv_obj_set_size(vline, 1, RADAR_SIZE - 12);
+    lv_obj_set_style_bg_color(vline, lv_color_hex(BT_LINE), 0);
+    lv_obj_set_style_bg_opa(vline, LV_OPA_COVER, 0);
+
+    lv_obj_t *north = label_new(s_radar_scope, &lv_font_montserrat_12, BT_DIM, "N");
+    lv_obj_set_pos(north, RADAR_CENTER - 4, 4);
+
+    s_radar_trail = lv_line_create(s_radar_scope);
+    lv_obj_remove_style_all(s_radar_trail);
+    lv_obj_set_pos(s_radar_trail, 0, 0);
+    lv_obj_set_size(s_radar_trail, RADAR_SIZE, RADAR_SIZE);
+    lv_obj_set_style_line_color(s_radar_trail, lv_color_hex(BT_ACCENT), 0);
+    lv_obj_set_style_line_width(s_radar_trail, 2, 0);
+    lv_obj_set_style_line_opa(s_radar_trail, LV_OPA_30, 0);
+
+    s_radar_sweep = lv_line_create(s_radar_scope);
+    lv_obj_remove_style_all(s_radar_sweep);
+    lv_obj_set_pos(s_radar_sweep, 0, 0);
+    lv_obj_set_size(s_radar_sweep, RADAR_SIZE, RADAR_SIZE);
+    lv_obj_set_style_line_color(s_radar_sweep, lv_color_hex(BT_ACCENT), 0);
+    lv_obj_set_style_line_width(s_radar_sweep, 2, 0);
+    lv_obj_set_style_line_opa(s_radar_sweep, LV_OPA_COVER, 0);
+
+    for (int i = 0; i < BOX_NEAR_MAX; i++) {
+        s_radar_blip[i] = lv_obj_create(s_radar_scope);
+        lv_obj_remove_style_all(s_radar_blip[i]);
+        lv_obj_set_size(s_radar_blip[i], 6, 6);
+        lv_obj_set_style_radius(s_radar_blip[i], LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(s_radar_blip[i], lv_color_hex(BT_ACCENT), 0);
+        lv_obj_set_style_bg_opa(s_radar_blip[i], LV_OPA_COVER, 0);
+        lv_obj_add_flag(s_radar_blip[i], LV_OBJ_FLAG_HIDDEN);
+    }
+
+    s_radar_empty = label_new(page, &box_font_12, BT_MUTED,
+                              box_str(BOX_STR_RADAR_EMPTY));
+    lv_obj_set_pos(s_radar_empty, 20, 86);
+    lv_obj_set_width(s_radar_empty, RADAR_SIZE);
+    lv_obj_set_style_text_align(s_radar_empty, LV_TEXT_ALIGN_CENTER, 0);
+
+    s_radar_call = label_new(page, &lv_font_montserrat_14, BT_TEXT, "");
+    lv_obj_set_pos(s_radar_call, 0, 186);
+    label_dot(s_radar_call, 96);
+
+    s_radar_meta = label_new(page, &box_font_12, BT_MUTED, "");
+    label_right(s_radar_meta, 78, 188, 130);
+    label_dot(s_radar_meta, 130);
+
+    s_radar_comment = label_new(page, &box_font_12, BT_DIM, "");
+    lv_obj_set_pos(s_radar_comment, 0, 203);
+    label_dot(s_radar_comment, BODY_W);
+
+    radar_update_sweep();
+}
+
+// 量程：取刚好覆盖最远台站的 1/2/5 档
+static int radar_nice_range(int max_m) {
+    static const int STEPS[] = {500, 1000, 2000, 5000, 10000, 20000, 50000,
+                                100000, 200000};
+    for (size_t i = 0; i < sizeof(STEPS) / sizeof(STEPS[0]); i++) {
+        if (max_m <= STEPS[i]) return STEPS[i];
+    }
+    return 200000;
+}
+
+static void refresh_radar(void) {
+    const int count = s_snap.near_count;
+    char text[128];
+
+    if (s_near_sel >= count) s_near_sel = count > 0 ? count - 1 : 0;
+    if (s_near_sel < 0) s_near_sel = 0;
+
+    int max_dist = 0;
+    for (int i = 0; i < count; i++) {
+        if (s_snap.near[i].dist_m > max_dist) max_dist = s_snap.near[i].dist_m;
+    }
+    s_radar_max_m = radar_nice_range(max_dist);
+    box_text_distance(text, sizeof(text), s_radar_max_m);
+    label_set(s_radar_range, text);
+    if (count > 0) {
+        format_uint(text, sizeof(text), box_str(BOX_STR_NEAR_COUNT_FMT),
+                    (unsigned)count);
+        label_set(s_radar_count, text);
+    } else {
+        label_set(s_radar_count, "");
+    }
+
+    for (int i = 0; i < BOX_NEAR_MAX; i++) {
+        if (i >= count) {
+            lv_obj_add_flag(s_radar_blip[i], LV_OBJ_FLAG_HIDDEN);
+            continue;
+        }
+        const box_station_t *st = &s_snap.near[i];
+        if (st->brg_deg < 0 || st->dist_m < 0) {
+            // 不知道方位就不猜位置，宁可不画。
+            lv_obj_add_flag(s_radar_blip[i], LV_OBJ_FLAG_HIDDEN);
+            continue;
+        }
+        double ratio = (double)st->dist_m / (double)s_radar_max_m;
+        if (ratio > 1.0) ratio = 1.0;
+        if (ratio < 0.04) ratio = 0.04;
+        const int radius = (int)(ratio * RADAR_RANGE_PIXELS);
+        const double rad = (double)st->brg_deg * 3.141592653589793 / 180.0;
+        const int x = RADAR_CENTER + (int)(sin(rad) * radius);
+        const int y = RADAR_CENTER - (int)(cos(rad) * radius);
+        const bool selected = i == s_near_sel;
+        const int size = selected ? 10 : 6;
+        lv_obj_set_size(s_radar_blip[i], size, size);
+        lv_obj_set_pos(s_radar_blip[i], x - size / 2, y - size / 2);
+        lv_obj_set_style_bg_opa(s_radar_blip[i],
+                                selected ? LV_OPA_COVER : LV_OPA_60, 0);
+        lv_obj_clear_flag(s_radar_blip[i], LV_OBJ_FLAG_HIDDEN);
+    }
+
+    if (count == 0) {
+        lv_obj_clear_flag(s_radar_empty, LV_OBJ_FLAG_HIDDEN);
+        label_set(s_radar_call, "");
+        label_set(s_radar_meta, "");
+        label_set(s_radar_comment, "");
+    } else {
+        lv_obj_add_flag(s_radar_empty, LV_OBJ_FLAG_HIDDEN);
+        const box_station_t *st = &s_snap.near[s_near_sel];
+        char clean[BOX_STATION_CALL_MAX];
+        box_text_sanitize(st->call, clean, sizeof(clean));
+        label_set(s_radar_call, clean[0] != '\0' ? clean : "--");
+        char dist[16];
+        char brg[16];
+        char age[16];
+        box_text_distance(dist, sizeof(dist), st->dist_m);
+        box_text_bearing(brg, sizeof(brg), st->brg_deg);
+        box_text_age(age, sizeof(age), st->age_s);
+        snprintf(text, sizeof(text), "%s · %s · %s", dist, brg, age);
+        label_set(s_radar_meta, text);
+        char comment[BOX_STATION_COMMENT_MAX];
+        box_text_sanitize(st->comment, comment, sizeof(comment));
+        label_set(s_radar_comment,
+                  comment[0] != '\0' ? comment : box_str(BOX_STR_NEAR_NO_COMMENT));
+    }
+    radar_update_sweep();
+}
+
+static void radar_tick_cb(lv_timer_t *timer) {
+    (void)timer;
+    if (s_main_scr == NULL || s_page != PAGE_RADAR) return;
+    s_sweep_deg = (s_sweep_deg + 9) % 360;
+    radar_update_sweep();
 }
 
 // ─── 附近页 ───
@@ -855,7 +1216,8 @@ static void show_say_with(const char *text) {
 
 static void refresh_title(void) {
     static const box_str_id_t titles[PAGE_COUNT] = {
-        BOX_STR_PAGE_DASH, BOX_STR_PAGE_NEAR, BOX_STR_PAGE_EVT, BOX_STR_PAGE_SET,
+        BOX_STR_PAGE_DASH, BOX_STR_PAGE_POS, BOX_STR_PAGE_RADAR,
+        BOX_STR_PAGE_NEAR, BOX_STR_PAGE_EVT, BOX_STR_PAGE_SET,
     };
     label_set(s_title, box_str(titles[s_page]));
     for (int i = 0; i < PAGE_COUNT; i++) {
@@ -873,6 +1235,12 @@ static void refresh_hint(void) {
     switch (s_page) {
         case PAGE_DASH:
             label_set(s_hint, box_str(BOX_STR_HINT_DASH));
+            break;
+        case PAGE_POS:
+            label_set(s_hint, box_str(BOX_STR_HINT_POS));
+            break;
+        case PAGE_RADAR:
+            label_set(s_hint, box_str(BOX_STR_HINT_RADAR));
             break;
         case PAGE_NEAR:
             label_set(s_hint, box_str(s_snap.near_count > 0 ? BOX_STR_HINT_NEAR
@@ -892,6 +1260,12 @@ static void refresh_page(int page) {
     switch (page) {
         case PAGE_DASH:
             refresh_dash();
+            break;
+        case PAGE_POS:
+            refresh_pos();
+            break;
+        case PAGE_RADAR:
+            refresh_radar();
             break;
         case PAGE_NEAR:
             refresh_near();
@@ -1038,6 +1412,11 @@ static void tick_cb(lv_timer_t *timer) {
     box_state_snapshot(s_state, &s_snap);
     update_topbar();
 
+    if (s_snap.pos_at_ms != s_pos_lv_seen_ms) {
+        // POS 刚更新：用 LVGL tick 记下本地时刻，位置页据此算「N 秒前」。
+        s_pos_lv_seen_ms = s_snap.pos_at_ms;
+        s_pos_lv_at = lv_tick_get();
+    }
     if (s_snap.say_seq != s_say_seq_rendered) {
         s_say_seq_rendered = s_snap.say_seq;
         show_say_with(s_snap.say_text);
@@ -1118,6 +1497,8 @@ void box_ui_start(box_cfg_t *cfg, box_state_t *state,
     box_state_snapshot(state, &s_snap);
     s_rendered_version = s_snap.version;
     s_say_seq_rendered = s_snap.say_seq;
+    s_pos_lv_seen_ms = s_snap.pos_at_ms;
+    s_pos_lv_at = lv_tick_get();
 
     s_main_scr = lv_obj_create(NULL);
     lv_obj_remove_style_all(s_main_scr);
@@ -1131,6 +1512,8 @@ void box_ui_start(box_cfg_t *cfg, box_state_t *state,
         s_page_obj[i] = body_panel();
     }
     build_dash();
+    build_pos();
+    build_radar();
     build_near();
     build_evt();
     build_set();
@@ -1143,6 +1526,7 @@ void box_ui_start(box_cfg_t *cfg, box_state_t *state,
     set_page(PAGE_DASH);
     lv_timer_create(tick_cb, 350, NULL);
     lv_timer_create(hold_repeat_cb, 70, NULL);
+    lv_timer_create(radar_tick_cb, 90, NULL);
 }
 
 void box_ui_refresh_cfg(void) {
@@ -1190,6 +1574,15 @@ static void move_selection(bool up) {
             refresh_near();
             refresh_hint();
             break;
+        case PAGE_RADAR:
+            if (up) {
+                if (s_near_sel > 0) s_near_sel--;
+            } else if (s_near_sel + 1 < s_snap.near_count) {
+                s_near_sel++;
+            }
+            refresh_radar();
+            refresh_hint();
+            break;
         case PAGE_EVT:
             if (up) {
                 if (s_evt_off > 0) s_evt_off--;
@@ -1207,9 +1600,34 @@ static void move_selection(bool up) {
             refresh_set();
             break;
         default:
-            // 仪表页：按住上下键不翻页（翻页只认短按）。
+            // 仪表 / 位置页没有列表：按住上下键不翻页。
             break;
     }
+}
+
+// 短按 OK 的语义固定为「确认 / 进入」，不再在仪表或位置页兼任跳转/返回。
+static void click_action(int btn) {
+    const bool up = btn == BSP_BTN_UP;
+    const bool down = btn == BSP_BTN_DOWN;
+    const bool ok = btn == BSP_BTN_OK;
+
+    if (s_page == PAGE_DASH || s_page == PAGE_POS) {
+        if (up) {
+            page_switch(-1);
+        } else if (down) {
+            page_switch(1);
+        }
+        return;
+    }
+    if (ok) {
+        if (s_page == PAGE_NEAR || s_page == PAGE_RADAR) {
+            open_detail(near_selected());
+        } else if (s_page == PAGE_SET) {
+            adjust_setting();
+        }
+        return;  // 事件页没有确认动作
+    }
+    if (up || down) move_selection(up);
 }
 
 static void hold_repeat_cb(lv_timer_t *timer) {
@@ -1223,71 +1641,74 @@ static void hold_repeat_cb(lv_timer_t *timer) {
     if (now - s_hold_started < HOLD_REPEAT_DELAY_MS) return;
     if (now - s_hold_last < HOLD_REPEAT_PERIOD_MS) return;
     s_hold_last = now;
+    s_hold_repeated = true;
     move_selection(s_held_btn == BSP_BTN_UP);
 }
 
+// 三键定义（自己按 PRESS/RELEASE 判定，不依赖组件的 SINGLE_CLICK/DOUBLE_CLICK）：
+//   短按 ↑/↓ ：列表页移动选中项；仪表 / 位置页上一页 / 下一页
+//   按住 ↑/↓ ：列表页连续移动（不翻页、不返回）
+//   短按 OK  ：确认 / 进入（台站详情、调整设置）
+//   长按 OK  ：返回上一级（列表页回仪表；浮层关闭）
+// 这样单击在松手瞬间生效，快速连按也不会被组件合成 DOUBLE_CLICK 后丢掉。
 void box_ui_handle_key(int btn, int event) {
     if (s_main_scr == NULL) return;
 
     if (s_say_visible) {
         // 留言横幅：任意键关闭（提示里已写明）。
-        if (event == BSP_BTN_CLICK || event == BSP_BTN_LONG) hide_say();
-        if (event == BSP_BTN_RELEASE) s_held_btn = -1;
-        return;
-    }
-    if (overlay_open() != NULL) {
-        // 浮层只认 OK（短按或长按）返回：上下键不再意外把详情页关掉。
-        if ((event == BSP_BTN_CLICK || event == BSP_BTN_LONG) && btn == BSP_BTN_OK) {
-            close_overlay();
-        } else if (event == BSP_BTN_RELEASE) {
+        if (event == BSP_BTN_PRESS || event == BSP_BTN_CLICK ||
+            event == BSP_BTN_DOUBLE || event == BSP_BTN_LONG) {
+            hide_say();
+            s_pressed_btn = -1;
             s_held_btn = -1;
         }
         return;
     }
 
     if (event == BSP_BTN_PRESS) {
-        if (btn == BSP_BTN_UP || btn == BSP_BTN_DOWN) {
+        s_pressed_btn = btn;
+        s_press_at = lv_tick_get();
+        s_hold_repeated = false;
+        s_long_fired = false;
+        if (s_overlay == NULL && (btn == BSP_BTN_UP || btn == BSP_BTN_DOWN)) {
             s_held_btn = btn;
-            s_hold_started = lv_tick_get();
-            s_hold_last = s_hold_started;
+            s_hold_started = s_press_at;
+            s_hold_last = s_press_at;
+        }
+        return;
+    }
+    if (event == BSP_BTN_LONG) {
+        if (btn == BSP_BTN_OK) {
+            s_long_fired = true;
+            if (s_overlay != NULL) {
+                close_overlay();
+            } else {
+                set_page(PAGE_DASH);
+            }
         }
         return;
     }
     if (event == BSP_BTN_RELEASE) {
         s_held_btn = -1;
-        return;
-    }
-    if (event == BSP_BTN_LONG) {
-        // 长按 OK 回仪表页；上下键的长按交给按住连续滚动，不再翻页/返回。
-        if (btn == BSP_BTN_OK) set_page(PAGE_DASH);
-        return;
-    }
-    if (event != BSP_BTN_CLICK) return;
-
-    s_held_btn = -1;
-    const bool up = btn == BSP_BTN_UP;
-    const bool down = btn == BSP_BTN_DOWN;
-    const bool ok = btn == BSP_BTN_OK;
-
-    if (s_page == PAGE_DASH) {
-        if (up) {
-            page_switch(-1);
-        } else if (down) {
-            page_switch(1);
-        } else if (ok && page_enabled(PAGE_NEAR)) {
-            set_page(PAGE_NEAR);
+        if (s_pressed_btn != btn) return;
+        s_pressed_btn = -1;
+        const uint32_t held = lv_tick_get() - s_press_at;
+        // 已经按住重复 / 长按已触发 / 达到长按门限：松手不算一次单击。
+        if (s_hold_repeated || s_long_fired || held >= BSP_BTN_LONG_PRESS_MS) {
+            return;
         }
+        // 进入按住态后才松手（还没重复到一拍）：也不回退成单击。
+        if ((btn == BSP_BTN_UP || btn == BSP_BTN_DOWN) &&
+            held >= HOLD_REPEAT_DELAY_MS) {
+            return;
+        }
+        if (s_overlay != NULL) {
+            if (btn == BSP_BTN_OK) close_overlay();
+            return;
+        }
+        click_action(btn);
         return;
     }
-    if (s_page == PAGE_NEAR && ok) {
-        open_detail(near_selected());
-        return;
-    }
-    if (s_page == PAGE_SET && ok) {
-        adjust_setting();
-        return;
-    }
-    if (up || down) {
-        move_selection(up);
-    }
+    // 组件的 SINGLE_CLICK / DOUBLE_CLICK 不再使用：单击已由 PRESS/RELEASE 判定，
+    // 这样没有 180ms 延迟，快速连按也不会变成 DOUBLE_CLICK 被吞掉。
 }

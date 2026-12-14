@@ -82,6 +82,17 @@ static void test_format(void) {
     assert(strcmp(out, "2 分钟") == 0);
     box_text_uptime(out, sizeof(out), 3600 + 120);
     assert(strcmp(out, "1 小时 2 分") == 0);
+
+    // Maidenhead 6 位网格：深圳 22.5431N 114.0579E → OL72AN
+    box_text_grid(22.5431, 114.0579, out, sizeof(out));
+    assert(strcmp(out, "OL72AN") == 0);
+    box_text_grid(0.0, 0.0, out, sizeof(out));
+    assert(strcmp(out, "JJ00AA") == 0);
+    // 越界值按边界夹取，不能写出乱码或越界字符。
+    box_text_grid(95.0, 200.0, out, sizeof(out));
+    assert(strlen(out) == 6);
+    box_text_grid(-90.0, -180.0, out, sizeof(out));
+    assert(strcmp(out, "AA00AA") == 0);
 }
 
 int main(void) {
