@@ -228,8 +228,6 @@ static int advertise(void) {
     params.disc_mode = BLE_GAP_DISC_MODE_GEN;
     params.itvl_min = BLE_GAP_INITIAL_CONN_ITVL_MIN;
     params.itvl_max = BLE_GAP_INITIAL_CONN_ITVL_MAX;
-    params.latency = 0;
-    params.supervision_timeout = BLE_GAP_INITIAL_SUPERVISION_TIMEOUT;
     rc = ble_gap_adv_start(s_addr_type, NULL, BLE_HS_FOREVER, &params, gap_event,
                            NULL);
     if (rc != 0) ESP_LOGW(TAG, "开始广播失败: %d", rc);
