@@ -287,7 +287,13 @@ static void on_sync(void) {
     if (rc == 0) rc = ble_att_set_preferred_mtu(BOX_BLE_ATT_MTU);
     if (rc == 0) rc = ble_svc_gap_device_name_set(BOX_BLE_NAME);
     if (rc == 0) rc = advertise();
-    if (rc != 0) ESP_LOGE(TAG, "NimBLE 同步失败: %d", rc);
+    if (rc != 0) {
+        ESP_LOGE(TAG, "NimBLE 同步失败: %d", rc);
+        box_diag_stage(12);  // 12 = 已同步但广播/地址设置失败
+        return;
+    }
+    box_diag_stage(11);  // 11 = BLE 已开始广播
+    ESP_LOGI(TAG, "BLE 外设已启动，广播名 %s", BOX_BLE_NAME);
 }
 
 static void on_reset(int reason) {
@@ -374,8 +380,7 @@ static void ble_init_task(void *argument) {
         vTaskDelete(NULL);
         return;
     }
-    box_diag_stage(11);
-    ESP_LOGI(TAG, "BLE 外设已启动，广播名 %s", BOX_BLE_NAME);
+    box_diag_stage(10);  // 11 由 on_sync 在广播成功后写入
     vTaskDelete(NULL);
 }
 

@@ -51,9 +51,10 @@ typedef struct {
 // 8 = 进入 BLE 启动（box_ble.c 里继续打 9/10/11）；若上次停在这一段，
 // 说明 BLE 初始化/启动会导致复位：本次启动先跳过 BLE，让设备能用并显示阶段号。
 #define BOOT_STAGE_BLE 8
-#define BOOT_MAGIC 0x424F5831u
+#define BOOT_MAGIC 0x424F5832u
 RTC_NOINIT_ATTR static uint32_t s_boot_stage;
 RTC_NOINIT_ATTR static uint32_t s_boot_magic;
+RTC_NOINIT_ATTR static uint32_t s_crash_streak;
 static uint32_t s_prev_boot_stage;
 static bool s_ble_skipped;
 static uint32_t s_boot_started_ms;
@@ -234,6 +235,7 @@ static void idle_task(void *argument) {
         if (s_boot_stage != BOOT_STAGE_DONE &&
             now_ms() - s_boot_started_ms >= 5000u) {
             boot_stage(BOOT_STAGE_DONE);
+            s_crash_streak = 0;
         }
         box_state_snapshot(&s_state, &s_idle_snapshot);
         const box_state_t *snapshot = &s_idle_snapshot;
@@ -269,11 +271,18 @@ void app_main(void) {
     if (s_boot_magic != BOOT_MAGIC) {
         s_boot_magic = BOOT_MAGIC;
         s_boot_stage = 0;
+        s_crash_streak = 0;
     }
     s_prev_boot_stage = (s_boot_stage > 0 && s_boot_stage < BOOT_STAGE_DONE)
                             ? s_boot_stage
                             : 0;
-    // 上次在 BLE 启动阶段崩溃：本次先跳过 BLE，保证能进界面并把阶段号显示出来。
+    if (s_prev_boot_stage != 0) {
+        if (s_crash_streak < 99) s_crash_streak++;
+    } else {
+        s_crash_streak = 0;
+    }
+    // 上次停在 BLE 启动阶段就跳过：保证这次能进界面并把阶段号显示出来。
+    // （BOOT_MAGIC 每个固件版本递增，刚刷完机时旧 RTC 记录不会被当成"上次崩溃"。）
     s_ble_skipped = s_prev_boot_stage >= BOOT_STAGE_BLE;
     s_boot_started_ms = now_ms();
     boot_stage(1);
@@ -336,8 +345,9 @@ void app_main(void) {
     box_link_start(&s_cfg, store_ok ? &s_store : NULL, &s_state, on_cfg_changed,
                    NULL);
     if (s_ble_skipped) {
-        ESP_LOGW(TAG, "上次停在 BLE 阶段（第 %u 步），本次跳过 BLE；"
-                      "重新上电/重启后会再试", (unsigned)s_prev_boot_stage);
+        ESP_LOGW(TAG, "上次停在 BLE 阶段（第 %u 步，连续 %u 次），本次跳过 BLE；"
+                      "重新上电/重启后会再试",
+                 (unsigned)s_prev_boot_stage, (unsigned)s_crash_streak);
     } else {
         boot_stage(BOOT_STAGE_BLE);
         box_ble_start();
