@@ -767,8 +767,8 @@ static void open_detail(const box_station_t *row) {
     lv_obj_t *text = label_new(s_overlay, &box_font_16, BT_TEXT,
                                comment[0] != '\0' ? comment
                                                   : box_str(BOX_STR_NEAR_NO_COMMENT));
-    lv_obj_set_pos(text, BT_MARGIN, 196);
-    lv_obj_set_width(text, BODY_W);
+    lv_obj_set_pos(text, BT_MARGIN, 194);
+    lv_obj_set_size(text, BODY_W, 42);
     lv_label_set_long_mode(text, LV_LABEL_LONG_WRAP);
 }
 
@@ -1029,7 +1029,7 @@ static void tick_cb(lv_timer_t *timer) {
 // ─── 开机页 ───
 
 static void splash_done_cb(lv_timer_t *timer) {
-    lv_timer_del(timer);
+    lv_timer_delete(timer);
     lv_screen_load(s_main_scr);
     if (s_splash_scr != NULL) {
         lv_obj_delete(s_splash_scr);
