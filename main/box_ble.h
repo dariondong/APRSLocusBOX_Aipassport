@@ -29,6 +29,8 @@ void box_ble_mark_skipped(uint32_t stage);
 
 box_ble_state_t box_ble_state(void);
 uint32_t box_ble_fail_stage(void);
+// 失败时的 NimBLE/ESP 错误码（0 = 无或未记录），设置页显示为 "失败 阶段/错误码"。
+int box_ble_fail_rc(void);
 bool box_ble_connected(void);
 
 // 回写一行协议文本（由 box_link 的回复路由调用）：自动补 \n 并按 MTU 分片通知。

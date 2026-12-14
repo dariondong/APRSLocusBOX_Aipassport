@@ -74,6 +74,7 @@ static uint8_t s_addr_type;
 // 状态机：设置页/开机页据此显示"启动中/等待连接/已连接/失败 N/已跳过 N"。
 static volatile int s_state = BOX_BLE_OFF;
 static volatile uint32_t s_fail_stage;
+static volatile int s_fail_rc;
 static volatile bool s_want_enabled = true;
 static volatile bool s_synced;
 static bool s_init_spawned;
@@ -220,11 +221,13 @@ static const struct ble_gatt_svc_def s_svcs[] = {
     {0},
 };
 
-static void ble_fail(uint32_t stage) {
+static void ble_fail(uint32_t stage, int rc) {
     s_fail_stage = stage;
+    s_fail_rc = rc;
     s_state = BOX_BLE_FAILED;
     box_diag_stage(stage);
-    ESP_LOGE(TAG, "BLE 不可用（阶段 %u），可在设置页“蓝牙”重试", (unsigned)stage);
+    ESP_LOGE(TAG, "BLE 不可用（阶段 %u，错误码 %d），可在设置页“蓝牙”重试",
+             (unsigned)stage, rc);
 }
 
 static int advertise(void) {
@@ -236,7 +239,7 @@ static int advertise(void) {
     int rc = ble_gap_adv_set_fields(&fields);
     if (rc != 0) {
         ESP_LOGE(TAG, "广播字段设置失败: %d", rc);
-        ble_fail(12);
+        ble_fail(12, rc);
         return rc;
     }
     // 服务 UUID 放扫描响应，给手机端过滤/识别用（广播数据只有 31 字节，放不下）。
@@ -244,18 +247,25 @@ static int advertise(void) {
     rsp.uuids128 = &s_svc_uuid;
     rsp.num_uuids128 = 1;
     rsp.uuids128_is_complete = 1;
-    (void)ble_gap_adv_rsp_set_fields(&rsp);
+    rc = ble_gap_adv_rsp_set_fields(&rsp);
+    if (rc != 0) {
+        ESP_LOGW(TAG, "扫描响应设置失败: %d", rc);
+        ble_fail(12, rc);
+        return rc;
+    }
 
     struct ble_gap_adv_params params = {0};
     params.conn_mode = BLE_GAP_CONN_MODE_UND;
     params.disc_mode = BLE_GAP_DISC_MODE_GEN;
-    params.itvl_min = BLE_GAP_INITIAL_CONN_ITVL_MIN;
-    params.itvl_max = BLE_GAP_INITIAL_CONN_ITVL_MAX;
+    // 广播间隔必须留 0（栈默认值）。之前误用了连接间隔宏
+    // BLE_GAP_INITIAL_CONN_ITVL_MIN（=24，1.25ms 单位）当广播间隔，
+    // 小于蓝牙规范/ble_gap_adv_validate 要求的 0x20，直接 EINVAL（失败 12）。
+    // params.itvl_min / itvl_max 保持 0。
     rc = ble_gap_adv_start(s_addr_type, NULL, BLE_HS_FOREVER, &params, gap_event,
                            NULL);
     if (rc != 0) {
         ESP_LOGW(TAG, "开始广播失败: %d", rc);
-        ble_fail(12);
+        ble_fail(12, rc);
         return rc;
     }
     s_state = BOX_BLE_ADVERTISING;
@@ -338,7 +348,7 @@ static void on_sync(void) {
     if (rc == 0) rc = ble_hs_id_infer_auto(0, &s_addr_type);
     if (rc != 0) {
         ESP_LOGE(TAG, "NimBLE 地址设置失败: %d", rc);
-        ble_fail(12);
+        ble_fail(12, rc);
         return;
     }
     if (!s_want_enabled) {
@@ -388,9 +398,11 @@ bool box_ble_connected(void) {
 
 box_ble_state_t box_ble_state(void) { return (box_ble_state_t)s_state; }
 uint32_t box_ble_fail_stage(void) { return s_fail_stage; }
+int box_ble_fail_rc(void) { return s_fail_rc; }
 
 void box_ble_mark_skipped(uint32_t stage) {
     s_fail_stage = stage;
+    s_fail_rc = 0;
     s_state = BOX_BLE_SKIPPED;
     ESP_LOGW(TAG, "BLE 因上次启动停在第 %u 步而被跳过", (unsigned)stage);
 }
@@ -405,7 +417,7 @@ static void ble_init_task(void *argument) {
         s_rx_queue = xQueueCreate(BOX_BLE_RX_QUEUE_DEPTH, sizeof(ble_rx_msg_t));
         if (s_rx_queue == NULL) {
             ESP_LOGE(TAG, "BLE RX 队列创建失败");
-            ble_fail(13);
+            ble_fail(13, 0);
             s_init_spawned = false;
             vTaskDelete(NULL);
             return;
@@ -415,7 +427,7 @@ static void ble_init_task(void *argument) {
             ESP_LOGE(TAG, "BLE 任务创建失败");
             vQueueDelete(s_rx_queue);
             s_rx_queue = NULL;
-            ble_fail(13);
+            ble_fail(13, 0);
             s_init_spawned = false;
             vTaskDelete(NULL);
             return;
@@ -428,7 +440,7 @@ static void ble_init_task(void *argument) {
         const esp_err_t err = nimble_port_init();
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "NimBLE 初始化失败：%s", esp_err_to_name(err));
-            ble_fail(13);
+            ble_fail(13, 0);
             s_init_spawned = false;
             vTaskDelete(NULL);
             return;
@@ -455,7 +467,7 @@ static void ble_init_task(void *argument) {
         if (rc == 0) rc = ble_gatts_add_svcs(s_svcs);
         if (rc != 0) {
             ESP_LOGE(TAG, "GATT/设备名初始化失败: %d", rc);
-            ble_fail(13);
+            ble_fail(13, 0);
             s_init_spawned = false;
             vTaskDelete(NULL);
             return;
@@ -472,7 +484,7 @@ static void ble_init_task(void *argument) {
                                     configMAX_PRIORITIES - 4, &s_host_task,
                                     NIMBLE_CORE) != pdPASS) {
             ESP_LOGE(TAG, "NimBLE host 任务创建失败");
-            ble_fail(13);
+            ble_fail(13, 0);
             s_init_spawned = false;
             vTaskDelete(NULL);
             return;
@@ -504,7 +516,7 @@ void box_ble_start(void) {
         pdPASS) {
         ESP_LOGE(TAG, "BLE 初始化任务创建失败");
         s_init_spawned = false;
-        ble_fail(13);
+        ble_fail(13, 0);
     }
 }
 

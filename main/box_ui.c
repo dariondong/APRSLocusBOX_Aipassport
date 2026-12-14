@@ -1043,10 +1043,18 @@ static void setting_text(int item, char *out, size_t out_size) {
                 case BOX_BLE_CONNECTED:
                     snprintf(out, out_size, "%s", box_str(BOX_STR_BLE_CONNECTED));
                     break;
-                case BOX_BLE_FAILED:
-                    format_uint(out, out_size, box_str(BOX_STR_BLE_FAIL_FMT),
+                case BOX_BLE_FAILED: {
+                    char base[32];
+                    format_uint(base, sizeof(base), box_str(BOX_STR_BLE_FAIL_FMT),
                                 (unsigned)box_ble_fail_stage());
+                    const int rc = box_ble_fail_rc();
+                    if (rc != 0) {
+                        snprintf(out, out_size, "%s/%d", base, rc);
+                    } else {
+                        snprintf(out, out_size, "%s", base);
+                    }
                     break;
+                }
                 case BOX_BLE_SKIPPED:
                     format_uint(out, out_size, box_str(BOX_STR_BLE_SKIP_FMT),
                                 (unsigned)box_ble_fail_stage());

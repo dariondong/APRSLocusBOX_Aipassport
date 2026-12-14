@@ -186,10 +186,13 @@ esptool.py --chip esp32c3 -p /dev/ttyACM0 write_flash 0x0 APRSlocusBOX-full.bin
 - 所有设备行为（串口枚举、DTR/RTS 打开、屏幕观感、按键手感、提示音）尚未在真机验证。
 - **BLE 链路**（固件 NUS 外设 + 手机端 BLE 盒子传输）尚未完成真机联调：
   首次连接时序、MTU 协商、通知订阅与重连需要在真机确认。
-- 真机曾反馈「蓝牙未开启 / 已跳过 8」：根因是 `ble_npl_event_init()` 在
-  `nimble_port_init()` 之前调用（NPL 函数表与 event 内存池尚未初始化），在 stage 8 复位；
-  0.1.6 已把 event 初始化移到 `nimble_port_init()` 之后。设置页「蓝牙」会显示
-  启动中/等待连接/已连接/失败 N/已跳过 N，便于继续验证。
+- 真机联调记录（两条根因均已修复）：
+  1. 「已跳过 8」：`ble_npl_event_init()` 早于 `nimble_port_init()`（NPL 函数表与 event
+     内存池尚未建立）→ stage 8 复位。0.1.6 已把事件初始化移到 `nimble_port_init()` 之后。
+  2. 「失败 12」：广播参数误用了连接间隔宏 `BLE_GAP_INITIAL_CONN_ITVL_MIN`（24）当广播间隔，
+     `ble_gap_adv_validate()` 要求 `>= 0x20`，返回 `BLE_HS_EINVAL`。0.1.7 改为 0（栈默认值），
+     并把失败错误码也显示出来（`失败 阶段/错误码`）。
+  设置页「蓝牙」会显示 启动中/等待连接/已连接/失败 N/已跳过 N，便于继续验证。
 - 手机端 BLE 盒子传输目前只做了 Android 编译；未新增 iOS 原生实现（iOS 端仍只能 USB / SPP 设备）。
 
 ## 许可
