@@ -39,6 +39,9 @@ static const cfg_key_t KEYS[] = {
     {"page_near", CFG_T_U8, offsetof(box_cfg_t, page_near), 0, 0, 1},
     {"page_evt", CFG_T_U8, offsetof(box_cfg_t, page_evt), 0, 0, 1},
     {"ble", CFG_T_U8, offsetof(box_cfg_t, ble), 0, 0, 1},
+    // 雷达固定量程（km）。追加在末尾，保持已有键的下标/持久化不变。
+    // 0 = 自动（按最远台站取 1/2/5 档）；1..500 = 固定量程。
+    {"radar", CFG_T_U16, offsetof(box_cfg_t, radar_km), 0, 0, 500},
 };
 
 #define KEY_COUNT (sizeof(KEYS) / sizeof(KEYS[0]))
@@ -68,6 +71,7 @@ void box_cfg_defaults(box_cfg_t *cfg) {
     cfg->page_near = 1;
     cfg->page_evt = 1;
     cfg->ble = 1;
+    cfg->radar_km = 0;  // 自动量程
 }
 
 size_t box_cfg_key_count(void) { return KEY_COUNT; }

@@ -29,6 +29,7 @@ typedef struct {
     uint8_t page_near;            // 显示「附近」页 0/1
     uint8_t page_evt;             // 显示「事件」页 0/1
     uint8_t ble;                  // 蓝牙（BLE 串口）0/1；默认开
+    uint16_t radar_km;            // 雷达固定量程 km，0 = 按最远台站自动
 } box_cfg_t;
 
 typedef enum {
@@ -73,4 +74,4 @@ bool box_cfg_save_key(const box_cfg_t *cfg, const char *key,
 void box_cfg_full_call(const box_cfg_t *cfg, char *out, size_t out_size);
 
 // 固件版本串，写入 [boot] 与「关于」。改版本时同时改这里与 project 描述。
-#define BOX_FW_VERSION "0.1.9"
+#define BOX_FW_VERSION "0.1.10"

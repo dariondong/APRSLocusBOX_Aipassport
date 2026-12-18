@@ -756,7 +756,12 @@ static void refresh_radar(void) {
     for (int i = 0; i < count; i++) {
         if (s_snap.near[i].dist_m > max_dist) max_dist = s_snap.near[i].dist_m;
     }
-    s_radar_max_m = radar_nice_range(max_dist);
+    // CFG radar（km，0=自动）：固定量程优先；超出量程的台站会贴在罗盘边缘。
+    if (s_cfg->radar_km > 0) {
+        s_radar_max_m = (int)s_cfg->radar_km * 1000;
+    } else {
+        s_radar_max_m = radar_nice_range(max_dist);
+    }
     box_text_distance(text, sizeof(text), s_radar_max_m);
     label_set(s_radar_range, text);
     if (count > 0) {
