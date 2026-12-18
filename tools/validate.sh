@@ -98,6 +98,12 @@ run_static_checks() {
         -DBOX_UI_LANG_EN \
         -o "${test_dir}/test_box_font_coverage_en"
     "${test_dir}/test_box_font_coverage_en"
+    # 仪表页倒计时：本地逐秒递减 + 带 next 的 TEL 才更新校准锚点。
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Imain \
+        tests/test_box_countdown.c main/box_text.c main/box_state.c \
+        main/box_utf8.c main/box_ui_strings.c main/box_font_coverage.c -lm \
+        -o "${test_dir}/test_box_countdown"
+    "${test_dir}/test_box_countdown"
     # 固定文案的实际像素宽度核对（中英双语，含格式化样例）。
     PYTHONDONTWRITEBYTECODE=1 python3 tools/check_ui_text_fit.py
 

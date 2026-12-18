@@ -51,7 +51,7 @@ typedef struct {
 // 8 = 进入 BLE 启动（box_ble.c 里继续打 9/10/11）；若上次停在这一段，
 // 说明 BLE 初始化/启动会导致复位：本次启动先跳过 BLE，让设备能用并显示阶段号。
 #define BOOT_STAGE_BLE 8
-#define BOOT_MAGIC 0x424F5836u
+#define BOOT_MAGIC 0x424F5837u
 RTC_NOINIT_ATTR static uint32_t s_boot_stage;
 RTC_NOINIT_ATTR static uint32_t s_boot_magic;
 RTC_NOINIT_ATTR static uint32_t s_crash_streak;

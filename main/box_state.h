@@ -107,6 +107,9 @@ typedef struct {
     uint32_t pos_at_ms;
     uint32_t app_at_ms;
     uint32_t tel_at_ms;
+    // 最近一次「带 next 的 TEL」到达时刻（ms）。仪表倒计时以它为本机锚点：
+    // 手机每 5s 给一次 next 重新校准，中间由界面独立定时器逐秒递减。
+    uint32_t tel_next_at_ms;
     uint32_t near_at_ms;
 
     uint32_t cmd_count;
@@ -143,6 +146,10 @@ void box_state_apply_pos(box_state_t *state, bool off, const box_pos_t *pos);
 
 // 合并一条 TEL：只覆盖 mask 里出现的键。
 void box_state_apply_tel(box_state_t *state, const box_tel_t *update);
+
+// 记录「带 next 的 TEL」到达时刻（ms），供仪表页本地倒计时与手机校准对齐。
+// 不带 next 的 TEL 不应调用它，否则会拿旧的 next 值重新起算。
+void box_state_mark_tel_next(box_state_t *state, uint32_t now_ms);
 
 // NEAR：total=0 表示清空；否则按 idx(1 起)写入，收到 idx==total 才提交整轮。
 void box_state_apply_near_begin(box_state_t *state, int total);

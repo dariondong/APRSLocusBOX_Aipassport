@@ -112,6 +112,14 @@ void box_state_apply_tel(box_state_t *state, const box_tel_t *update) {
     state_unlock();
 }
 
+void box_state_mark_tel_next(box_state_t *state, uint32_t now_ms) {
+    if (state == NULL) return;
+    state_lock();
+    state->tel_next_at_ms = now_ms;
+    touch_locked(state);
+    state_unlock();
+}
+
 void box_state_apply_near_begin(box_state_t *state, int total) {
     if (state == NULL) return;
     state_lock();

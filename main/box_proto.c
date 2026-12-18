@@ -335,6 +335,10 @@ static void handle_tel(box_proto_t *proto, const char *rest) {
     }
     if (tel.mask == 0) return;
     box_state_apply_tel(proto->state, &tel);
+    if (tel.mask & BOX_TEL_NEXT) {
+        // 带 next 的 TEL 才算一次「手机校准」；倒计时以本机到达时刻为锚点。
+        box_state_mark_tel_next(proto->state, proto->now_ms);
+    }
     box_state_mark_recv(proto->state, BOX_RECV_TEL, proto->now_ms);
 }
 

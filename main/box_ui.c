@@ -19,6 +19,7 @@
 #include "box_text.h"
 #include "box_theme.h"
 #include "box_ui_strings.h"
+#include "esp_timer.h"
 #include "lvgl.h"
 
 enum { PAGE_DASH = 0, PAGE_POS, PAGE_RADAR, PAGE_NEAR, PAGE_EVT, PAGE_SET, PAGE_COUNT };
@@ -59,6 +60,11 @@ static int s_set_sel;
 static int s_set_off;
 static int s_battery_soc = -1;
 static int s_heap_kb = -1;
+
+// 仪表页「下次上报」倒计时：本地独立定时器逐秒递减，手机每次 TEL next 到达时
+// 以到达时刻重新锚定（与手机校准）。s_next_mode: -1 初始 / 0 无数据 / 1 自动 / 2 手动。
+static int s_next_mode = -1;
+static void update_next_label(void);
 
 // 位置页：手机喂入位置（POS）的最新时刻，按 LVGL tick 记，避免和 esp_timer 时基混用。
 static uint32_t s_pos_lv_seen_ms;
@@ -351,6 +357,55 @@ static void build_dash(void) {
     }
 }
 
+// 本地倒计时显示（仪表页）。每次调用都按当前时刻重算：
+//   剩余 = 手机在到达时刻给的 next_s - 到达后经过的整秒数
+// 手机每 5s 发一次 TEL next 会更新锚点（box_state.tel_next_at_ms），即「与手机校准」；
+// 两次 TEL 之间由独立定时器每 200ms 调用本函数，保证每秒平滑递减、不按 5s 跳。
+static void update_next_label(void) {
+    if (s_next == NULL) return;
+    const box_tel_t *tel = &s_snap.tel;
+    int mode;
+    if (!tel_has(tel, BOX_TEL_NEXT)) {
+        mode = 0;
+    } else if (tel->next_s < 0) {
+        mode = 2;
+    } else {
+        mode = 1;
+    }
+    if (s_next_mode != mode) {
+        s_next_mode = mode;
+        if (mode == 2) {
+            bt_text(s_next, &box_font_20, BT_ACCENT);
+            lv_obj_set_pos(s_next, 0, 108);  // CJK20 在 52px 主数字槽里居中
+        } else if (mode == 1) {
+            bt_text(s_next, &box_font_48, BT_ACCENT);
+            lv_obj_set_pos(s_next, -1, 102);
+        } else {
+            bt_text(s_next, &box_font_48, BT_DIM);
+            lv_obj_set_pos(s_next, -1, 102);
+        }
+    }
+    if (mode == 0) {
+        label_set(s_next, "--:--");
+    } else if (mode == 2) {
+        label_set(s_next, box_str(BOX_STR_DASH_MANUAL));
+    } else {
+        const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
+        const int remaining =
+            box_text_countdown(tel->next_s, s_snap.tel_next_at_ms, now_ms);
+        char text[16];
+        box_text_duration(text, sizeof(text), remaining);
+        label_set(s_next, text);
+    }
+}
+
+// 独立倒计时定时器：不依赖状态版本变化（TEL 每 5s 才来一次），也不与主 tick 同步。
+static void countdown_tick_cb(lv_timer_t *timer) {
+    (void)timer;
+    if (s_main_scr == NULL || s_page != PAGE_DASH || s_overlay != NULL) return;
+    update_next_label();
+}
+
 static void refresh_dash(void) {
     char text[64];
 
@@ -409,20 +464,8 @@ static void refresh_dash(void) {
         snprintf(ival, sizeof(ival), "IVAL %us", tel->ival_s);
     }
     label_set(s_ival, ival);
-    if (tel_has(tel, BOX_TEL_NEXT) && tel->next_s < 0) {
-        bt_text(s_next, &box_font_20, BT_ACCENT);
-        lv_obj_set_pos(s_next, 0, 108);  // CJK20 在 52px 主数字槽里居中
-        label_set(s_next, box_str(BOX_STR_DASH_MANUAL));
-    } else if (tel_has(tel, BOX_TEL_NEXT)) {
-        bt_text(s_next, &box_font_48, BT_ACCENT);
-        lv_obj_set_pos(s_next, -1, 102);
-        box_text_duration(text, sizeof(text), tel->next_s);
-        label_set(s_next, text);
-    } else {
-        bt_text(s_next, &box_font_48, BT_DIM);
-        lv_obj_set_pos(s_next, -1, 102);
-        label_set(s_next, "--:--");
-    }
+    // 倒计时交给本地独立计时器逐秒递减（手机每次给 next 重新校准），这里只做首帧。
+    update_next_label();
 
     static const uint32_t masks[6] = {
         BOX_TEL_HR, BOX_TEL_BAT, BOX_TEL_TRIP, BOX_TEL_ODO, BOX_TEL_STEP,
@@ -1596,6 +1639,8 @@ void box_ui_start(box_cfg_t *cfg, box_state_t *state,
 
     set_page(PAGE_DASH);
     lv_timer_create(tick_cb, 350, NULL);
+    // 倒计时独立定时器：200ms 轮询，值只在整秒变化时才真正改字（见 update_next_label）。
+    lv_timer_create(countdown_tick_cb, 200, NULL);
     lv_timer_create(radar_tick_cb, 90, NULL);
 }
 

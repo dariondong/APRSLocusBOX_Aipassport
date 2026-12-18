@@ -26,5 +26,13 @@ size_t box_text_age(char *out, size_t out_size, int seconds);
 size_t box_text_duration(char *out, size_t out_size, int seconds);
 size_t box_text_uptime(char *out, size_t out_size, uint32_t seconds);
 
+// 本地倒计时的剩余秒数（用于仪表页「下次上报」）。
+//   next_s    手机在 anchor_ms 时刻给的剩余秒；<0 = 手动（返回 -1）
+//   anchor_ms 手机值到达时刻（与 now_ms 同一毫秒时基，uint32 回绕按无符号差处理）
+//   now_ms    当前时刻
+// 剩余值夹到 >= 0；每过 1000ms 减 1，中间由界面独立定时器刷新，手机每次给新的
+// next 再重新锚定（校准）。
+int box_text_countdown(int next_s, uint32_t anchor_ms, uint32_t now_ms);
+
 // Maidenhead 网格（6 位，如 "OL72AN"），用于位置页主数字。越界输入按边界夹取。
 void box_text_grid(double lat, double lon, char *out, size_t out_size);

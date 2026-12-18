@@ -102,6 +102,14 @@ size_t box_text_duration(char *out, size_t out_size, int seconds) {
     return (size_t)snprintf(out, out_size, "%02d:%02d", seconds / 60, seconds % 60);
 }
 
+int box_text_countdown(int next_s, uint32_t anchor_ms, uint32_t now_ms) {
+    if (next_s < 0) return -1;  // 手动模式
+    // 无符号差：49.7 天回绕时依然得到正确的经过毫秒数。
+    const uint32_t elapsed_s = (uint32_t)(now_ms - anchor_ms) / 1000u;
+    if (elapsed_s >= (uint32_t)next_s) return 0;
+    return next_s - (int)elapsed_s;
+}
+
 // 本地化格式串只有一个 %u：手写替换，避免非字面量格式串。
 static size_t format_uint(char *out, size_t out_size, const char *fmt,
                           unsigned first, unsigned second) {
