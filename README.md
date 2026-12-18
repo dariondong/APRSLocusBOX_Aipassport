@@ -201,6 +201,18 @@ esptool.py --chip esp32c3 -p /dev/ttyACM0 write_flash 0x0 APRSlocusBOX-full.bin
      `s_tx_event_queued=true`，`tx_schedule()` 因此判定"已排队"而从不向 NimBLE 事件队列投递
      通知事件 → 蓝牙方向能收不能发（连 `[boot]` 横幅都发不出去）。0.1.8 去掉提前置位，
      由 `tx_schedule()` 统一投递。
+  4. 「运行中 task_wdt：IDLE(CPU 0) 未喂狗，当前任务 esp_timer」（v0.1.9 审核反馈）：
+     固件没有任何自己的长 esp_timer 回调；`esp_timer` 任务里的负载来自三处——按键组件
+     5ms 轮询（含 ADC 读取与 `on_key`）、esp_lvgl_port 的 5ms LVGL tick、以及 NimBLE 默认
+     挂在 esp_timer 上的 host/LL callout。0.1.11 的处置（见 `sdkconfig.defaults`）：
+     - `CONFIG_BT_NIMBLE_USE_ESP_TIMER=n`：NimBLE callout 改回 FreeRTOS 定时器（Tmr Svc），
+       不再进 esp_timer 任务；
+     - `CONFIG_ESP_TIMER_TASK_STACK_SIZE=8192`：默认 3584 B 对按键/ADC/tick/callout 偏紧
+       （仓库参考 `docs/reference/y2lin` 的同款经验）；
+     - 按键轮询 5ms→10ms、LVGL tick 5ms→10ms，callback 负载减半；
+     - `on_key` 内不再打日志/做唤醒日志（只消费守卫 + 入队）；
+     - 启动 5s 稳定后打印一次 `栈余量: esp_timer=… taskLVGL=… nimble_host=…`，供再出现时
+       对照；仍未真机复现确认根因，若再触发请把完整串口日志与 `栈余量` 行发回。
   设置页「蓝牙」会显示 启动中/等待连接/已连接/失败 N/已跳过 N，便于继续验证。
 - 手机端 BLE 盒子传输目前只做了 Android 编译；未新增 iOS 原生实现（iOS 端仍只能 USB / SPP 设备）。
 

@@ -51,7 +51,7 @@ typedef struct {
 // 8 = 进入 BLE 启动（box_ble.c 里继续打 9/10/11）；若上次停在这一段，
 // 说明 BLE 初始化/启动会导致复位：本次启动先跳过 BLE，让设备能用并显示阶段号。
 #define BOOT_STAGE_BLE 8
-#define BOOT_MAGIC 0x424F5838u
+#define BOOT_MAGIC 0x424F5839u
 RTC_NOINIT_ATTR static uint32_t s_boot_stage;
 RTC_NOINIT_ATTR static uint32_t s_boot_magic;
 RTC_NOINIT_ATTR static uint32_t s_crash_streak;
@@ -183,17 +183,16 @@ static esp_err_t input_dispatch_init(void) {
     return ESP_OK;
 }
 
-// 按键回调运行在共享 esp_timer 任务：只入队，立即返回。
+// 按键回调运行在共享 esp_timer 任务：只入队/消费守卫，立即返回。
+// 注意：这里不要打日志、不要碰 LVGL、不要做任何可能阻塞的事——esp_timer 任务优先级 22，
+// 一旦在回调里停住，CPU0 的 IDLE 就喂不了狗（审核反馈的 task_wdt 现象）。
 static void on_key(bsp_btn_t btn, bsp_btn_ev_t ev, void *user) {
     (void)user;
     // 必须先消费守卫再判断就绪：唤醒后松手事件可能比输入任务就绪更早到，
     // 那个 release 若被丢掉，守卫会一直拦着下一次真实按键。
-    const bool was_armed = s_key_guard.armed;
-    if (key_guard_consume(&s_key_guard, ev == BSP_BTN_RELEASE,
+    if (s_key_guard.armed &&
+        key_guard_consume(&s_key_guard, ev == BSP_BTN_RELEASE,
                           esp_timer_get_time())) {
-        if (was_armed && !s_key_guard.armed) {
-            ESP_LOGI(TAG, "唤醒键已松手，按键恢复响应");
-        }
         return;
     }
     if (!s_input_ready || s_input_queue == NULL) return;
@@ -225,6 +224,22 @@ static void battery_task(void *argument) {
 // 这里用 BSS 静态缓冲，任务栈只留普通局部变量。
 static box_state_t s_idle_snapshot;
 
+// 任务栈余量（字节）：看门狗/卡死现场排查用；启动稳定后记一次。
+static uint32_t stack_free_bytes(const char *name) {
+    TaskHandle_t task = xTaskGetHandle(name);
+    if (task == NULL) return 0;
+    return (uint32_t)uxTaskGetStackHighWaterMark(task) * sizeof(StackType_t);
+}
+
+static void log_stack_health(void) {
+    ESP_LOGI(TAG, "栈余量: esp_timer=%u, taskLVGL=%u, nimble_host=%u, box_input=%u, box_ble=%u",
+             (unsigned)stack_free_bytes("esp_timer"),
+             (unsigned)stack_free_bytes("taskLVGL"),
+             (unsigned)stack_free_bytes("nimble_host"),
+             (unsigned)stack_free_bytes("box_input"),
+             (unsigned)stack_free_bytes("box_ble"));
+}
+
 static void idle_task(void *argument) {
     (void)argument;
     uint32_t last_rx_seen = 0;
@@ -237,6 +252,7 @@ static void idle_task(void *argument) {
             (s_boot_stage < BOOT_STAGE_BLE || s_boot_stage == 11)) {
             boot_stage(BOOT_STAGE_DONE);
             s_crash_streak = 0;
+            log_stack_health();
         }
         box_state_snapshot(&s_state, &s_idle_snapshot);
         const box_state_t *snapshot = &s_idle_snapshot;

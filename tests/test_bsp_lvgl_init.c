@@ -11,7 +11,9 @@ static int panel_token, io_token;
 esp_lcd_panel_handle_t bsp_display_panel(void) { return panel_present ? &panel_token : NULL; }
 esp_lcd_panel_io_handle_t bsp_display_io(void) { return &io_token; }
 esp_err_t lvgl_port_init(const lvgl_port_cfg_t *cfg) {
-    (void)cfg; ++init_calls; assert(!port_live);
+    // esp_timer 每 5ms 一次的 LVGL tick 是 WDT 审核时的可疑回调；BSP 固定调到 10ms。
+    assert(cfg->timer_period_ms == 10);
+    ++init_calls; assert(!port_live);
     if (fail_port) return ESP_ERR_NO_MEM;
     port_live = 1; return ESP_OK;
 }

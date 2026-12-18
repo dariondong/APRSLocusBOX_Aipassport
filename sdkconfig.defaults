@@ -53,3 +53,13 @@ CONFIG_BT_NIMBLE_HOST_BASED_PRIVACY=n
 CONFIG_BT_NIMBLE_NVS_PERSIST=n
 # GATT 服务/广播在 host 任务里跑，默认栈偏紧。
 CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=6144
+
+# --- 定时器/看门狗相关（审核反馈：CPU0 被 esp_timer 占用、IDLE 饿死）---
+# esp_timer 任务默认栈 3584 B 偏紧（按键回调/ADC、LVGL tick、NimBLE callout 都在这个任务里），
+# 仓库参考 docs/reference/y2lin 的经验直接给到 8192 B。
+CONFIG_ESP_TIMER_TASK_STACK_SIZE=8192
+# NimBLE 默认 CONFIG_BT_NIMBLE_USE_ESP_TIMER=y，把 host/LL 的 callout 全部挂在 esp_timer 上。
+# 改回 FreeRTOS 软件定时器（Tmr Svc），esp_timer 任务只剩 LVGL tick 与按键轮询，负载显著下降。
+CONFIG_BT_NIMBLE_USE_ESP_TIMER=n
+# 按键轮询 5ms → 10ms（长按/短按门限由 BSP 显式下发，不受影响），esp_timer 回调减半。
+CONFIG_BUTTON_PERIOD_TIME_MS=10

@@ -67,7 +67,10 @@ lv_display_t *bsp_lvgl_init(void) {
             ESP_LOGE(TAG, "LVGL port 初始化未完成，需重启后重试");
             return NULL;
         }
-        const lvgl_port_cfg_t pc = ESP_LVGL_PORT_INIT_CONFIG();
+        lvgl_port_cfg_t pc = ESP_LVGL_PORT_INIT_CONFIG();
+        // esp_lvgl_port 用 esp_timer 每 timer_period_ms 调一次 lv_tick_inc。默认 5ms 让高优先级
+        // esp_timer 任务每秒多 200 次唤醒；屏幕刷新周期 20ms，降到 10ms 足够，也减少看门狗风险。
+        pc.timer_period_ms = 10;
         if (lvgl_port_init(&pc) != ESP_OK) {
             s_port_init_failed = true;
             ESP_LOGE(TAG, "lvgl_port_init 失败，需重启后重试");
