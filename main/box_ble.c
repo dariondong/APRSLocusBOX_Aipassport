@@ -170,10 +170,10 @@ void box_ble_send_line(const char *line) {
         s_tx_buf[s_tx_head] = '\n';
         s_tx_head = next;
     }
-    if (!s_tx_event_queued) {
-        s_tx_event_queued = true;
-    }
     taskEXIT_CRITICAL(&s_tx_mux);
+    // 这里不能在临界区里预置 s_tx_event_queued：tx_schedule() 正是靠
+    // “!queued && 有数据” 来决定是否向 NimBLE 事件队列投递通知事件。
+    // 之前先置 true 会让事件永远不投递 → 蓝牙能收不能发（App 读取配置读不到）。
     tx_schedule();
 }
 
